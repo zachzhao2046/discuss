@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# discuss runtime artifacts
+.discuss/
+discuss-out/
+last-run.json
+last-review.json
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
