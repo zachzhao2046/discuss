@@ -63,6 +63,16 @@ description: 多模型圆桌讨论。用户输入以 /discuss 开头（models / 
 3. 回一张对照表（provider/模型 → 宿主路由是否授权 / `providers` 里有没有 baseURL 和 key），再给「参战 N 位，轮数 R，预计 N·(R+1) 次调用」。
 4. 写配置优先用宿主的文件写入工具；也可 `scripts/discuss.py models '<json>'`（PowerShell 会吞内层引号，改用 `models -` 走 stdin）。
 
+### `/discuss models`（不给 JSON）— 一键采用全部已授权的模型
+
+**DSH**：调 `list_subagent_models`（无参）拿已授权的 provider 列表，再逐个 `list_subagent_models(provider)` 拿模型 id，用 **provider id**（不是显示名）作为键组装成 `models`，写入配置。这正好是用户已经给子 agent 批准过的全部路由——不用手抄。
+
+- 一个都没有 → 不写文件，说清去 **Plugins → Subagent → Model selection** 勾选。
+- 写完回一张表：provider（id / 显示名）、模型数、模型列表，以及「参战 N 位，轮数 R，预计 N·(R+1) 次调用」。
+- 授权模型可能很多（一屏放不下）时，先说「共 N 个 provider / M 个模型」，再按 provider 分组列。
+
+**其他宿主 / API 引擎**：`discuss.py models` 不给参数时，从 `config.providers` 里每个 provider 声明的 `models` 目录收集（只取同时有 `baseURL` 的），同样是「把手上能用的都收进来」。
+
 ### `/discuss rounds <N>` — 设置轮数
 
 `N` 是 1–8 的整数才当命令：写入 `rounds` 并回一行确认；否则当普通问题。旧写法 `times <N>` 同样语义，并提示已改名。

@@ -6,23 +6,28 @@
   "providers": {
     "Volcano Engine (Agent Plan)": {
       "baseURL": "https://ark.cn-beijing.volces.com/api/plan/v3",
-      "apiKeyEnv": "ARKCLI_AGENT_PLAN_API_KEY"
+      "apiKeyEnv": "ARKCLI_AGENT_PLAN_API_KEY",
+      "models": ["deepseek-v4.1-flash-economy", "kimi-k3.1-pro"]
     },
     "Volcano Engine (Coding Plan)": {
       "baseURL": "https://ark.cn-beijing.volces.com/api/coding/v3",
-      "apiKeyEnv": "ARKCLI_CODING_PLAN_API_KEY"
+      "apiKeyEnv": "ARKCLI_CODING_PLAN_API_KEY",
+      "models": ["deepseek-v4.1-flash-economy"]
     },
     "MiniMax": {
       "baseURL": "https://api.minimax.chat/v1",
-      "apiKeyEnv": "MINIMAX_API_KEY"
+      "apiKeyEnv": "MINIMAX_API_KEY",
+      "models": ["MiniMax-M3.1-Flash"]
     },
     "OpenAI": {
       "baseURL": "https://api.openai.com/v1",
-      "apiKeyEnv": "OPENAI_API_KEY"
+      "apiKeyEnv": "OPENAI_API_KEY",
+      "models": ["gpt-6.1-sol"]
     },
     "Xiaomi (Token Plan)": {
       "baseURL": "https://<xiaomi-endpoint>/v1",
-      "apiKeyEnv": "XIAOMI_TOKEN_PLAN_CN_API_KEY"
+      "apiKeyEnv": "XIAOMI_TOKEN_PLAN_CN_API_KEY",
+      "models": ["mimo-v2.6-pro"]
     }
   },
   "models": {

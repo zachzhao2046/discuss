@@ -141,15 +141,42 @@ def cmd_show(cfg, path):
     print("model calls: %d (%d x %d rounds)" % (len(people) * rounds, len(people), rounds))
 
 
+def models_from_providers(cfg):
+    """Collect every model a provider catalog declares, ready for the models map."""
+    collected = {}
+    for key, entry in (cfg.get("providers") or {}).items():
+        if not isinstance(entry, dict):
+            continue
+        ids = entry.get("models")
+        if not isinstance(ids, list) or not ids:
+            continue
+        if not entry.get("baseURL"):
+            continue
+        collected[key] = [str(model) for model in ids]
+    return collected
+
+
 def cmd_models(cfg, path, raw):
-    if raw == "-":
-        raw = sys.stdin.read()
-    try:
-        models = json.loads(raw)
-    except ValueError as exc:
-        die('not valid JSON (%s); expected {"provider":["model-a","model-b"]}' % exc)
-    if not isinstance(models, dict):
-        die('top level must be an object: {"provider":["model"]}')
+    if raw is None or not raw.strip():
+        models = models_from_providers(cfg)
+        if not models:
+            die("nothing to auto-fill: no provider in config.providers declares both baseURL and a "
+                "non-empty 'models' list.\n"
+                "Either add a catalog like {\"providers\":{\"Name\":{\"baseURL\":\"...\",\"models\":[\"m-a\",\"m-b\"]}}} "
+                "or pass an explicit list: discuss.py models '{\"provider\":[\"model-a\"]}'")
+        print("auto-filled from config.providers:")
+        source = "providers"
+    else:
+        if raw == "-":
+            raw = sys.stdin.read()
+        try:
+            models = json.loads(raw)
+        except ValueError as exc:
+            die('not valid JSON (%s); expected {"provider":["model-a","model-b"]}' % exc)
+        if not isinstance(models, dict):
+            die('top level must be an object: {"provider":["model"]}')
+        source = "argument"
+
     for provider, ids in list(models.items()):
         if isinstance(ids, str):
             ids = models[provider] = [ids]
@@ -517,8 +544,10 @@ def main(argv=None):
 
     sub.add_parser("show", help="show config, participants and credential state")
 
-    p_models = sub.add_parser("models", help="set participant models")
-    p_models.add_argument("json", help='{"provider":["model-a","model-b"]}; "-" reads stdin')
+    p_models = sub.add_parser("models", help="set participant models (omit the list to auto-fill)")
+    p_models.add_argument("json", nargs="?", default=None,
+                          help='{"provider":["model-a","model-b"]}; "-" reads stdin; '
+                               'omit to auto-fill from every provider catalog in config.providers')
 
     p_rounds = sub.add_parser("rounds", help="set round count")
     p_rounds.add_argument("n")

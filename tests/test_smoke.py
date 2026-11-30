@@ -91,6 +91,35 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("第一轮结论", merged)
         self.assertIn("boom", merged)
 
+    def test_models_autofill_from_provider_catalogs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = os.path.join(tmp, "config.json")
+            seed = {
+                "rounds": 2,
+                "providers": {
+                    "A": {"baseURL": "https://example.invalid/v1", "models": ["m1", "m2"]},
+                    "B": {"baseURL": "https://example.invalid/v1", "models": ["m3"]},
+                    "C": {"models": ["m4"]},  # no baseURL -> skipped by auto-fill
+                },
+            }
+            with open(cfg, "w", encoding="utf-8") as handle:
+                json.dump(seed, handle)
+
+            d.main(["--config", cfg, "models"])
+
+            loaded = d.load_config(__import__("pathlib").Path(cfg))
+            self.assertEqual(loaded["models"], {"A": ["m1", "m2"], "B": ["m3"]})
+            self.assertEqual(loaded["rounds"], 2)
+            self.assertEqual(len(d.flatten_participants(loaded["models"])), 3)
+
+    def test_models_autofill_without_catalogs_exits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = os.path.join(tmp, "config.json")
+            with open(cfg, "w", encoding="utf-8") as handle:
+                json.dump({"rounds": 3, "models": {}}, handle)
+            with self.assertRaises(SystemExit):
+                d.main(["--config", cfg, "models"])
+
     def test_show_reports_mode_and_counts(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = os.path.join(tmp, "config.json")

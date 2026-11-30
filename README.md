@@ -46,6 +46,7 @@ API 引擎：
 
 ```sh
 python3 scripts/discuss.py show
+python3 scripts/discuss.py models                              # 不给参数 = 从 config.providers 的 models 目录自动填充
 python3 scripts/discuss.py models '{"provider":["model-a","model-b"]}'
 python3 scripts/discuss.py rounds 3
 python3 scripts/discuss.py run "问题" --quiet                      # → <配置目录>/last-run.json
