@@ -4,6 +4,69 @@
 
 一份 skill、一份配置、一条命令，DSH / Claude Code / Codex / OpenCode / TRAE / Antigravity 等宿主都能用。
 
+## 快速开始（DSH 新人安装指南）
+
+五步，从零到一场圆桌讨论。
+
+### 1. 全局安装 skill
+
+在 DSH 对话框里发一句：
+
+> 全局安装这个 skill：https://github.com/zachzhao2046/discuss.git
+
+装好后它落在 `~/.agents/skills/discuss/`，所有会话都能用。等价命令：
+
+```bash
+git clone https://github.com/zachzhao2046/discuss.git ~/.agents/skills/discuss
+```
+
+### 2. 打开模型白名单，勾选参战模型
+
+左侧菜单 **插件 → 内置插件配置 → 子智能体**（Plugins → Subagent），打开 **模型选择** 开关，把要参与讨论的模型逐个勾上并保存。例如：
+
+```yaml
+- {provider: arkcli-agent-plan,    model: deepseek-v4.1-flash}
+- {provider: minimax-cn,           model: MiniMax-M3}
+- {provider: openai,               model: gpt-6.1-sol}
+- {provider: xiaomi-token-plan-cn, model: mimo-v2.6-pro}
+```
+
+> ⚠️ **改完必须新开一个对话再继续。** 模型白名单是在**创建会话那一刻**采样的，当前会话不会跟着变；在旧对话框里敲 `/discuss models` 只会看到主 agent 自己那一个模型。
+
+新对话框里输入：
+
+```
+/discuss models
+```
+
+它会把刚才勾选的模型全部读进配置，不用手抄 model id。
+
+> 某个模型没出现，说明它的 provider 在 profile 里没有声明模型目录，需要在该 provider 下补 `models:` 列表（格式见 `scripts/config.example.json`）。
+
+### 3. 设置讨论轮数（可选，默认 3）
+
+```
+/discuss rounds 3
+```
+
+轮数取值 1–8。调用次数 = 人数 × (轮数 + 1 次确认)，先掂量一下成本。
+
+### 4. 查看配置
+
+```
+/discuss show
+```
+
+确认 provider / 模型 / 参战人数 / 轮数 / 产出形态都对得上。
+
+### 5. 开始讨论
+
+```
+/discuss [你的问题]
+```
+
+想要一份文档而不是一段结论，先 `/discuss mode artifact`，或直接在问题里写「写一份 xx 文档 / 出一份测试用例」。
+
 ## 目录
 
 ```
