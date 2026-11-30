@@ -68,6 +68,7 @@ description: 多模型圆桌讨论。用户输入以 /discuss 开头（models / 
 **DSH**：调 `list_subagent_models`（无参）拿已授权的 provider 列表，再逐个 `list_subagent_models(provider)` 拿模型 id，用 **provider id**（不是显示名）作为键组装成 `models`，写入配置。这正好是用户已经给子 agent 批准过的全部路由——不用手抄。
 
 - 一个都没有 → 不写文件，说清去 **Plugins → Subagent → Model selection** 勾选。
+- **只有 1 位** → 照实写入，但明确提示：讨论至少要 2 位，再去 Model selection 勾一条路由；否则 `/discuss <问题>` 会拒绝开跑。
 - 写完回一张表：provider（id / 显示名）、模型数、模型列表，以及「参战 N 位，轮数 R，预计 N·(R+1) 次调用」。
 - 授权模型可能很多（一屏放不下）时，先说「共 N 个 provider / M 个模型」，再按 provider 分组列。
 
