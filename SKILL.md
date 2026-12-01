@@ -9,6 +9,14 @@ description: 多模型圆桌讨论。用户输入以 /discuss 开头（models / 
 
 两条铁律：第 1 轮谁都不许看到别人的答案（否则立刻趋同）；修正只做一轮（否则结论被平均化）。
 
+## 第一次用（三行版）
+
+1. 装：`git clone https://github.com/zachzhao2046/discuss.git ~/.agents/skills/discuss`
+2. 在 **插件 → 内置插件配置 → 子智能体** 打开模型选择、勾选参战模型，**然后新开一个对话**（白名单在会话创建时采样，旧会话不会变）。
+3. 新对话里依次 `/discuss models` → `/discuss rounds 3` → `/discuss show` → `/discuss <问题>`。
+
+安装的分步指南（含常见坑）见仓库 README 的「快速开始」。
+
 ## 配置
 
 默认 `~/.discuss/config.json`；查找顺序 `--config` > `$DISCUSS_CONFIG` > `./.discuss/config.json` > `~/.discuss/config.json`（存在即用，写入落回解析到的那个文件）。
