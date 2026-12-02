@@ -1,6 +1,6 @@
 ---
-description: 多模型圆桌讨论：models / rounds / show / 问题
-argument-hint: "models {...} | rounds <n> | show | <问题>"
+description: 多模型圆桌讨论：update / models / rounds / show / 问题
+argument-hint: "update | models {...} | rounds <n> | show | <问题>"
 ---
 
 按 `discuss` 技能处理这次调用，参数是：
@@ -10,9 +10,12 @@ $ARGUMENTS
 规则：
 
 1. 先读 `~/.claude/skills/discuss/SKILL.md`（装到别的路径就换成实际路径），严格照它的命令语法和流程执行；参数为空时执行 `show`。
-2. 要跑讨论就执行（技能正文里有完整参数）：
+2. 参数恰为 `update` 时只执行 `python3 "<技能实际安装目录>/scripts/discuss.py" update`，报告结果后停止，不运行 show/run，不把它当问题。更新错误按 SKILL.md 处理。
+   要跑讨论就执行（技能正文里有完整参数）：
 
-   !`python3 "$HOME/.claude/skills/discuss/scripts/discuss.py" show`
+   ```sh
+   python3 "$HOME/.claude/skills/discuss/scripts/discuss.py" show
+   ```
 
    正式开跑用：
 

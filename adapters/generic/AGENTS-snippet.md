@@ -8,7 +8,8 @@
 当用户输入以 `/discuss` 开头时，按下面的规则处理（参数 = 用户原句里 `/discuss` 之后的文本）：
 
 1. 读 `./discuss/SKILL.md`（装了别处就换成实际路径），严格照它的命令语法和流程执行；没有参数时执行 `show`。
-2. 讨论用本目录下的脚本跑：
+2. 参数恰为 `update` 时只执行 `python3 "<技能实际安装目录>/scripts/discuss.py" update`，报告结果后停止，不当成讨论问题；不要对当前项目执行更新。其他配置命令也先按 SKILL.md 分流。
+   讨论用本目录下的脚本跑：
 
    ```sh
    python3 <discuss 目录>/scripts/discuss.py run "<参数>" --quiet

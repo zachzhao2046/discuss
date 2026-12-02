@@ -132,6 +132,29 @@ DSH 里**优先用原生引擎**（`subagent` + `send_message` 的持久参与�
 
 见 `references/hosts.md`：每个宿主都是「把本目录放好（或至少放 SKILL.md + scripts）+ 把 `adapters/` 里对应的命令文件拷到宿主的命令目录」。没有命令机制的宿主，把 `adapters/generic/AGENTS-snippet.md` 追加到 `AGENTS.md` / 规则文件即可。
 
+## 更新技能
+
+在宿主中输入：
+
+```text
+/discuss update
+```
+
+也可以直接运行（将路径替换成技能安装位置，而不是当前项目）：
+
+```sh
+python3 <技能安装目录>/scripts/discuss.py update
+```
+
+更新从官方 GitHub 仓库 `https://github.com/zachzhao2046/discuss.git` 的 `origin` 获取当前分支所跟踪分支的代码，**只允许快进**。成功时显示更新前后提交号，已是最新时明确提示；不需要配置模型/API key，不修改讨论配置。
+
+- 有未提交修改或未跟踪文件：停止，请先提交或备份处理。
+- 有本地提交尚未发布、或已与远程分叉：停止，手动协调后再更新，不会自动覆盖。
+- ZIP 安装、缺少 Git、无跟踪分支或非官方源：停止并给出原因，不自动重装或改源。
+- 网络失败：说明原因，恢复连接后重试。
+
+不自动 stash/reset，也不执行依赖安装。更新后重新加载技能；宿主仍缓存旧说明时新开会话。复制到其他宿主命令目录的适配文件不会自动同步，请按需重新复制。
+
 ## 打包 / 导出给别的 agent
 
 整个 `discuss/` 目录就是交付物，直接 zip 或拷走：

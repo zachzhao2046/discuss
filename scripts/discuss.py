@@ -3,6 +3,7 @@
 """discuss — portable multi-model round-table engine (Python standard library only).
 
 Subcommands:
+  update                      fast-forward this skill from its official GitHub origin
   show                        show config, participants, credential state
   models '<json>'             set the participant list ('-' reads JSON from stdin)
   rounds <N>                  set the round count (1-8)
@@ -18,6 +19,7 @@ goes to a JSON file (RESULT_FILE) and optionally to stdout.
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
@@ -535,6 +537,75 @@ def cmd_review(cfg, path, draft, question, as_json, out_path, quiet, mode, draft
             print("- %s [%s] %s" % (r["label"], r["verdict"] or "raw", r["one_line"] or ""))
 
 
+# ---------------------------------------------------------------- self-update
+
+OFFICIAL_REMOTES = {
+    "https://github.com/zachzhao2046/discuss",
+    "https://github.com/zachzhao2046/discuss.git",
+    "git@github.com:zachzhao2046/discuss.git",
+    "ssh://git@github.com/zachzhao2046/discuss.git",
+}
+
+
+def update_git(root, *args):
+    """Run Git without a shell, credentials prompts or unbounded network waits."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="Never")
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), *args], capture_output=True,
+            text=True, encoding="utf-8", errors="replace", env=env, timeout=120,
+        )
+    except FileNotFoundError:
+        die("Git is not installed or not on PATH; install Git before updating.")
+    except subprocess.TimeoutExpired:
+        die("Git update timed out; check connectivity to GitHub and retry.")
+    if result.returncode:
+        die("Git %s failed: %s" % (args[0], (result.stderr or result.stdout).strip()))
+    return result.stdout.strip()
+
+
+def cmd_update():
+    # Never update the caller's project or read/write their discussion config.
+    root = Path(__file__).resolve().parent.parent
+    if not (root / ".git").exists():
+        die("this skill is not a Git checkout (possibly a ZIP install); "
+            "back it up and reinstall using git clone https://github.com/zachzhao2046/discuss.git")
+    actual = Path(update_git(root, "rev-parse", "--show-toplevel")).resolve()
+    if actual != root:
+        die("refusing to update: Git root does not match the skill installation directory.")
+    if update_git(root, "status", "--porcelain", "--untracked-files=all"):
+        die("skill checkout has local changes or untracked files; commit or back them up "
+            "before updating. Nothing was overwritten; no automatic stash/reset is performed.")
+    remote = update_git(root, "remote", "get-url", "origin")
+    if remote not in OFFICIAL_REMOTES:
+        die("origin is not the official GitHub discuss repository; refusing automatic update.")
+    # Only update the checked-out branch from its configured origin tracking branch.
+    if update_git(root, "rev-parse", "--abbrev-ref", "HEAD") == "HEAD":
+        die("detached HEAD cannot be updated; check out a branch tracking origin first.")
+    upstream = update_git(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
+    if not upstream.startswith("origin/"):
+        die("current branch must track an origin branch before updating.")
+    branch = upstream[len("origin/"):]
+    before = update_git(root, "rev-parse", "HEAD")
+    target = "refs/remotes/origin/" + branch
+    update_git(root, "fetch", "--no-tags", "origin", "refs/heads/%s:%s" % (branch, target))
+    after = update_git(root, "rev-parse", target)
+    if before == after:
+        print("Already up to date: %s" % before[:12])
+        return
+    common = update_git(root, "merge-base", "HEAD", target)
+    if common != before:
+        die("local commits are ahead of or diverge from GitHub; refusing to merge or reset. "
+            "Publish/reconcile local commits manually, then retry.")
+    update_git(root, "merge", "--ff-only", "--no-overwrite-ignore", target)
+    current = update_git(root, "rev-parse", "HEAD")
+    if current != after:
+        die("update verification failed: HEAD does not match the fetched commit.")
+    print("Updated discuss: %s -> %s" % (before[:12], current[:12]))
+    print("SKILL_DIR: %s" % root)
+    print("Reload SKILL.md or start a new conversation to use the updated instructions.")
+
+
 # ---------------------------------------------------------------- CLI
 
 def main(argv=None):
@@ -542,6 +613,7 @@ def main(argv=None):
     parser.add_argument("--config", help="path to config.json")
     sub = parser.add_subparsers(dest="command")
 
+    sub.add_parser("update", help="fast-forward this skill from its official GitHub origin")
     sub.add_parser("show", help="show config, participants and credential state")
 
     p_models = sub.add_parser("models", help="set participant models (omit the list to auto-fill)")
@@ -574,6 +646,9 @@ def main(argv=None):
     p_review.add_argument("--quiet", action="store_true", help="print only RESULT_FILE")
 
     args = parser.parse_args(argv)
+    if args.command == "update":
+        cmd_update()
+        return 0
     path = resolve_config_path(args.config)
     cfg = load_config(path)
 

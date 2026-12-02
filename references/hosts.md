@@ -33,7 +33,7 @@
 放 `~/.claude/skills/discuss/` 即可，`/discuss` 直接可用；要给参数补全提示，再把 `adapters/claude-code/commands/discuss.md` 拷到 `~/.claude/commands/`。在技能正文里可以用 `${CLAUDE_SKILL_DIR}` 指到脚本。
 
 ### OpenCode
-技能放 `.opencode/skills/discuss/`，命令文件 `adapters/opencode/commands/discuss.md` 拷到 `.opencode/commands/discuss.md`（或全局 `~/.config/opencode/commands/`）。命令里的 `` !`python3 ...` `` 会把脚本输出直接灌进上下文。
+技能放 `.opencode/skills/discuss/`，命令文件 `adapters/opencode/commands/discuss.md` 拷到 `.opencode/commands/discuss.md`（或全局 `~/.config/opencode/commands/`）。适配入口先按 SKILL.md 识别 update/models 等命令，再执行对应脚本；不要在命令预处理阶段把 `$ARGUMENTS` 无条件送进 `run`，否则 `update` 也会被当成讨论问题。
 
 ### TRAE
 技能放 `.trae/skills/discuss/`（或全局 `~/.trae/skills/`）；命令文件 `adapters/trae/commands/discuss.md` 拷到 `.trae/commands/discuss.md`。TRAE 没有参数占位符，命令正文要写「从用户这句话里取 `/discuss` 之后的部分」。

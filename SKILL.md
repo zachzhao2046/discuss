@@ -1,6 +1,6 @@
 ---
 name: discuss
-description: 多模型圆桌讨论。用户输入以 /discuss 开头（models / rounds / mode / show / 问题本句）时使用：让清单里每个模型独立作答、多轮互评，再由本 agent 写成结论或交付物（文档/方案/设计/用例/报告/任务清单），最后经所有参与者确认并修正一次。DSH、Claude Code、Codex、OpenCode 等宿主共用同一套命令与配置。
+description: 多模型圆桌讨论。用户输入以 /discuss 开头（update / models / rounds / mode / show / 问题本句）时使用：让清单里每个模型独立作答、多轮互评，再由本 agent 写成结论或交付物（文档/方案/设计/用例/报告/任务清单），最后经所有参与者确认并修正一次。DSH、Claude Code、Codex、OpenCode 等宿主共用同一套命令与配置。
 ---
 
 # discuss — 多模型圆桌讨论
@@ -64,6 +64,16 @@ description: 多模型圆桌讨论。用户输入以 /discuss 开头（models / 
 
 用户消息形如 `/discuss <参数>`；`/discuss` 之后的原文都算参数（Claude Code 是 `$ARGUMENTS`，无占位符的宿主取用户原句，见 `references/hosts.md`）。
 
+### `/discuss update` — 从 GitHub 更新技能
+
+只有 `/discuss` 后的参数恰好为 `update` 时执行更新，不当成讨论题目，也不启动子 agent。
+
+1. 定位**本次加载的技能安装目录**（含此 SKILL.md 和 scripts/discuss.py），不要对用户当前项目执行 `git pull`。
+2. 执行 `python3 "<技能实际安装目录>/scripts/discuss.py" update`（Windows 可用 `python`）。更新不需要模型配置或 API key，也不修改讨论配置、记录和交付物。
+3. 脚本只允许从官方 GitHub 仓库 `zachzhao2046/discuss` 的 `origin`，按当前分支的跟踪分支做快进更新。工作区有未提交/未跟踪文件、无跟踪分支、非官方源、本地提交领先或分叉时停止；**不自动 stash、reset、清理文件或强制覆盖**。
+4. 非 Git 安装（如 ZIP）、Git 缺失、网络或权限错误时，说明具体原因；不要擅自改远程地址、删除目录或重新安装。更新命令失败也不要转成讨论。
+5. 成功后报告「已是最新」或更新前后提交号；重新读取更新后的 SKILL.md 再处理后续命令。若宿主仍缓存旧技能，提示新开会话。不要自动安装依赖或执行更新代码的安装脚本。
+
 ### `/discuss models <JSON>` — 设置参战模型
 
 1. 解析 JSON；不合法就说明期望格式并停下，不猜、不写。
@@ -122,7 +132,7 @@ python3 <skill>/scripts/discuss.py review --draft-file <交付物路径> --quiet
 #   → <配置目录>/last-review.json（--question 可覆盖，默认从 last-run.json 取）
 ```
 
-命令：`show` / `models '<json>'` 或 `models -` / `rounds <N>` / `run "<问题>"`（`--mode`、`--rounds`、`--max-words`、`--out`、`--quiet`）/ `review`（`--draft-file`、`--question`、`--mode`、`--out`、`--quiet`）。
+命令：`update` / `show` / `models '<json>'` 或 `models -` / `rounds <N>` / `run "<问题>"`（`--mode`、`--rounds`、`--max-words`、`--out`、`--quiet`）/ `review`（`--draft-file`、`--question`、`--mode`、`--out`、`--quiet`）。
 
 拿到 `RESULT_FILE` 后**用文件读取工具读它**（别指望中文直接打到 GBK 控制台还能看清）。
 
