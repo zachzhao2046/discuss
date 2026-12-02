@@ -19,8 +19,17 @@
 
 ### 获取目录与权限证据
 
+#### 已实现的 DSH 实时目录工具（优先）
+
+- 工具列表存在 `discuss_model_catalog` 时直接调用。它来自本技能 `adapters/dsh-catalog` Host bundle，逐一读取运行中 `ctx.llm.listProviders()`、`listModels(provider)`、`resolveModelInfo(provider, model)`，不按子 agent 白名单过滤、不读取凭据、不发起推理请求。模型目录元数据查询仍可能由 adapter 访问模型列表 API。
+- 完整性门槛：必须 `complete:true`、`failures:[]`，并核对 `counts` 与实际 providers/models 数量。保留零模型 provider；某 provider 失败时出现的空 models 不是有效空目录。目录变化/超时/详情失败都不得做全量替换。这里的全量范围是**当前 Host 已注册 routes 广告的全部模型**，不是所有休眠的可配置厂商或供应商全球模型。
+- 可将本次返回 JSON 用文件工具保存到临时目录文件，传给 `discuss.py config --catalog-file PATH`。`profileEnabled` / `profileRoutes` 来自支持的有效 Settings 投影；省略即未知。本会话的 `sessionRoutes` 仍须按 `/discuss show` 协议查询全部授权 provider 后另行补充，不能从该工具推断。
+- 保存前再次调用并比较规范化 provider/model 路由、名称和权限（忽略 generatedAt 时间戳）；有变化重新预览确认。工具缺失时不假装可调用，先查插件激活状态；插件安装须获用户授权并通过 plugin_manager，不能为只读 show/config 自动修改 profile。安装说明见 `adapters/dsh-catalog/README.md`。已安装且已授权的读取不要求用户再次浏览器登录。
+
 - **DSH 全量模型选择目录**必须来自当前安装已验证的受支持接口，或**已认证的官方子智能体设置页**。安装文档已证实页面目录使用 `remote.session.modelCatalog()`，模型选择设置为 `subagent-model-selection`；这些名称是已验证的页面能力/设置标识，**不意味着 agent 拥有同名工具或可直接调用的通用 API**。执行前应读取当前安装文档/检查真实可调用的官方接口；不能臆造 URL、RPC、配置写入方法或绕过认证，也不能在 `page.evaluate` 中猜测全局对象、硬编码未验证 RPC，或承诺已提供专用 DSH API 插件。需要用户认证时调用浏览器 handoff；用户跳过则退出，不修改设置或 discuss 配置。浏览器路线先检查页面及登录状态，在官方「插件 → 内置插件配置 → 子智能体 → 模型选择」页读取完整 provider/model 目录；有分页/折叠分组时全部读取并核对完整性。
-- `list_subagent_models()` 及逐 provider 查询**仅用于核对当前会话授权路由**，不能作为全量选择目录；它不包含尚未授权或仅未来会话已授权的全部模型。主 agent 当前模型、已保存参战清单、API 配置目录也不能冒充宿主全量目录。
+- **能力存在与本次访问失败分开报告**：官方模型目录可以包含当前 Host 注册的全部 provider/model（不是所有厂商全球供应的模型）；当前 agent 能否取得它，还取决于工具、认证与连接。裸 Web URL 返回 `authentication required` 只证明该浏览器尚未认证；CLI 返回 desktop profile 由 Electron 管理，只证明这个 CLI 操作不支持该 profile。二者均不能推出「DSH 桌面版无法从外部访问设置页/无法取得完整目录」。应说明本次失败的具体入口，按受支持方式 handoff 用户打开应用提供的认证入口；用户跳过则停止，不找 token、复制内部会话或绕过认证。没有读到全量目录就明确说「本次未取得」，不要声称能力不存在。
+- `list_subagent_models()` 及逐 provider 查询**仅用于核对当前会话授权路由**，不能作为全量选择目录；它不包含尚未授权或仅未来会话已授权的全部模型。必须遍历返回的**全部 provider** 才统计会话授权总数；漏查/失败的组是未知，不是未授权。具体核对协议见 SKILL.md 的 `/discuss show`。主 agent 当前模型、已保存参战清单、API 配置目录、静态依赖内置模型表也不能冒充宿主实时全量目录。
+- **完整目录是全量替换的硬门槛**：无法核实完整性时，不得改用「10 条可核实路由」「已授权的几条」等自选子集继续 config 的全量多选/全选，即使加了限制说明或用户选了保存也不能跳过此门槛。保留原配置，提供返回、取消，或说明用户可另行明确使用 `/discuss models`（仅采用全部会话已授权路由）或增量命令；不得自动执行替代命令。
 - 独立读取 profile 的模型选择开关与授权路由；只有受支持接口或已认证官方设置页的读回证据才能判断未来会话权限。读取失败或不完整时标为未知，不将未知当作未授权或已授权。
 - **其他宿主**同样优先使用其受支持完整目录及权限接口。纯 API 引擎可明确使用 `config.providers` 声明的 API 目录（有 baseURL 的 provider，models 支持字符串 ID 或 `{id, displayName/name}`），但必须标注“配置声明的 API 目录”，不得称为 DSH/其他宿主完整目录，也不推断宿主授权、不联网探测模型、不展示 key。
 - 任一 provider/页面批次读取失败、目录完整性未验证或 `complete:false`，都不当作空目录。透明说明具体限制，停止模型全量替换；不能自动回退 API 目录冒充全量。目录全空或无法取得时说明原因，原清单不动，提供返回或取消；完整目录只有 1 位时仍可在用户明确确认后配置，但提示至少 2 位才能讨论。权限操作不可用时另见第 3 节。

@@ -7,9 +7,11 @@
 DSH 里子 agent 能用哪些模型，由会话的「子 agent 模型白名单」决定，不是配置里写什么就能跑什么：
 
 1. `list_subagent_models`（不带参数）→ 已授权的 provider。
-2. `list_subagent_models(provider)` → 该 provider 下已授权的模型。
+2. 对上一步返回的**每一个 provider** 调 `list_subagent_models(provider)` → 该 provider 下已授权的模型。全部查询结束后再按 `(provider ID, model ID)` 去重并与参战清单求交集；只查第一家不能推出总共只有 1 位。查询失败或未查询的组标未知，不算未授权。
 
-清单里的 provider 名要和这里返回的 id 或显示名对得上；对不上就是没授权，引导用户去 **Plugins → Subagent → Model selection** 勾选路由。少于 2 位能跑就不要开讨论。白名单在会话创建时采样，改完要新开对话。
+清单里的 provider 名要按精确 ID 优先、其次完整显示名解析；仅在授权清单完整查询成功且无匹配时，才判定未授权。引导用户去 **Plugins → Subagent → Model selection** 勾选所缺路由。至少 2 位参战者已核实本会话授权才能开讨论。白名单在会话创建时采样，修改 Host 授权后要新开对话；当前已授权的路由不必再授权或新开会话。
+
+已授权只是允许尝试委派，不等于调用成功。show/config 不创建付费测试调用；未调用过时写「本会话已授权，实际调用未测试」。不要以 CLI show 的环境变量缺失或 config.providers 缺项否定原生路由，也不要通过扫描凭据文件来宣称能跑。凭据、网络、余额、端点错误在实际讨论失败时据实标注。完整检查协议见 SKILL.md 的 `/discuss show`。
 
 ## 铁律：整场讨论里，每位参与者只有一个 agent 实例
 

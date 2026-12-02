@@ -1,0 +1,11 @@
+{
+  "name": "@local/discuss-dsh-catalog",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Read the live DSH Host model directory for discuss configuration without changing authorization.",
+  "exports": { ".": "./index.js", "./locale/*.json": "./locale/*.json", "./icon": "./icon.svg" },
+  "files": ["index.js", "catalog.js", "cordis.patch.yml", "locale", "icon.svg", "README.md"],
+  "engines": { "dsh": "0.2.2-rc.5" },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

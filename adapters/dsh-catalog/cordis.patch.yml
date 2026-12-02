@@ -1,0 +1,4 @@
+- insert:
+    - id: discuss-dsh-catalog
+      name: '@local/discuss-dsh-catalog'
+      config: {}

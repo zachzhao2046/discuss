@@ -69,7 +69,7 @@ description: 多模型圆桌讨论。用户输入以 /discuss 开头（无参数
 **先读取 `references/config-wizard.md` 并按其完整协议执行**。此命令不启动讨论，不把 config 当问题；CLI `config` 只提供 JSON 数据，不是向导的全部。
 
 1. 读取当前配置并用 `ask_user_question` 让用户选「参战模型 / 讨论轮数 / 产出模式 / 高级参数 / 退出」，显示当前值；无提问工具时使用编号菜单等待用户回复。
-2. 设置模型必须取得**宿主完整 provider/model 目录**，不是 `list_subagent_models` 当前授权目录。DSH 使用当前安装已验证的受支持接口，或已认证官方子智能体设置页（安装文档已证实页面目录 `remote.session.modelCatalog()`、设置 `subagent-model-selection`；不可据此臆造 agent API）。`list_subagent_models` 只核对当前 session；另读取 profile 授权/开关，逐条独立标记「已参战 / 未参战」「目录存在」「当前会话可用 / 未授权 / 未知」「未来会话已授权 / 未授权 / 未知」。完整目录取不到、不完整或失败时透明提示并停止全量编辑，不以授权子集、主模型或 API 目录兜底冒充全量；少于 2 位明确提示不能开讨论。
+2. 设置模型必须取得**宿主完整 provider/model 目录**，不是 `list_subagent_models` 当前授权目录。**DSH 若工具列表中有 `discuss_model_catalog`，优先调用它**：这是 `adapters/dsh-catalog` Host 插件提供的实时只读目录，要求 `complete:true` 且 `failures:[]`，保留所有 provider（含零模型项）；不能用旧快照代替本次读取。安装/故障处理见 `adapters/dsh-catalog/README.md`。该工具不修改授权。没有此工具时，DSH 使用当前安装已验证的其他受支持接口，或已认证官方子智能体设置页（安装文档已证实页面目录 `remote.session.modelCatalog()`、设置 `subagent-model-selection`；不可据此臆造 agent API）。`list_subagent_models` 只核对当前 session；另读取 profile 授权/开关，逐条独立标记「已参战 / 未参战」「目录存在」「当前会话可用 / 未授权 / 未知」「未来会话已授权 / 未授权 / 未知」。完整目录取不到、不完整或失败时透明提示并停止全量编辑，不以授权子集、主模型或 API 目录兜底冒充全量；少于 2 位明确提示不能开讨论。
 3. 用多选确定完整参战清单（含未授权模型）；当前工具不支持预选，状态标记不等于默认勾选。目录外旧模型单列并默认保留；分批全部收齐再一次保存。预览新增/移除及参数变化，只有明确「确认保存」才合并写原配置；取消、跳过、缺失分页回答均不写，空选择不能视为清空。保留未编辑字段/凭据，保存前检测并发变化，保存后重新读取核对。
 4. **宿主授权与参战保存分离**：需要新增授权时先列具体 provider/model ID 与开关变化，必须另获用户明确确认；仅经受支持设置接口或已认证官方设置页追加，保存前重读并保留全部原授权，不因取消参战撤权，保存后读回验证。接口不可用、页面未认证或验证失败不得声称成功；用户可明确选「只保存 discuss，待手动授权」或「取消」，默认不写、不假报。profile 授权成功也不改变旧 session，**必须新开会话**；当前可运行不足 2 位不得开始讨论。
 5. CLI `config --catalog-file PATH` 只读取 agent 从可信宿主取得的规范化外部目录，不授权、不联网兜底。JSON 协议与输出状态见 `references/config-wizard.md`：`source`、`complete:true`、`providers:[{id,name,models:[{id,name}]}]`；可选 `sessionRoutes` / `profileRoutes` / `profileEnabled` 缺省视未知；`complete:false` / 目录失败须拒绝。结果含 `catalogSource` / `catalogComplete`、`selected`、`available`（仅目录存在）、`sessionAuthorized` / `profileAuthorized`（boolean|null）及 `authState`（`current-session` / `new-session-required` / `not-authorized` / `unknown`）。
@@ -144,7 +144,14 @@ python3 <skill>/scripts/discuss.py model-remove "provider:model"
 
 ### `/discuss show` — 查看当前配置
 
-打印 provider/模型、讨论者数量、轮数、产出形态、每个模型能不能跑。只读。
+打印 provider/模型、讨论者数量、轮数、产出形态、每个模型的授权与调用验证状态。只读。
+
+**DSH 核对协议（同样适用于 config、models 和开跑前检查）**：
+
+1. 先 `list_subagent_models()` 取得本会话授权 provider 清单，再对**清单内每一个 provider** 调 `list_subagent_models(provider)`，全部完成后按 `(provider ID, model ID)` 合并、去重，并与参战清单求交集。禁止只查第一家就报告「本会话只有 1 位」或把 provider 数当模型数。任何一家查询失败，该组标「未知」，报告已核实数量与未完成组，不得把未知算作 0 或宣称已完整核实。
+2. 明确区分「参战 N 位」「本会话已授权 M 位」「实际调用已验证 K 位（本次未测试时写未测试）」。已授权表示可尝试原生委派，不保证凭据有效、网络、余额或端点正常；只有实际成功调用才能声称调用已验证。show 不为验证而创建子 agent、探测端点或产生付费请求。
+3. DSH 原生引擎不以便携 CLI show 的 `MISSING env` / `provider not in config.providers` 判定不可用。Host 可能使用凭据服务；不要为 show 扫描或输出凭据文件。环境变量缺失不能证明 Host 无凭据，凭据记录存在也不能证明调用成功。CLI 的状态仅作为「便携 API 引擎配置检查」单列。
+4. 本会话授权清单**不是宿主完整模型目录**。完整目录、profile 未来授权与当前会话授权分别取证，不互相替代；详见 `references/config-wizard.md`。调用量按 `N·(R+1)`（含最终确认）解释，不照搬 CLI 仅统计讨论轮的 `N·R`。
 
 ### `/discuss <问题>` — 开讨论
 

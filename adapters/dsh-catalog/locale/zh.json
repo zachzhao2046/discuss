@@ -1,0 +1,1 @@
+{"meta":{"title":"Discuss 模型目录","description":"为 /discuss config 提供 discuss_model_catalog 只读工具，读取当前 DSH Host 全部已注册 provider 及其公开模型。不会修改授权、读取凭据或发起推理请求。读取失败或目录变动时返回 complete:false，禁止全量替换。未注册的厂商和未公开模型不在范围内。"}}
