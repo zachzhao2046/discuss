@@ -1,6 +1,6 @@
 ---
 name: discuss
-description: 多模型圆桌讨论。用户输入以 /discuss 开头（update / models / rounds / mode / show / 问题本句）时使用：让清单里每个模型独立作答、多轮互评，再由本 agent 写成结论或交付物（文档/方案/设计/用例/报告/任务清单），最后经所有参与者确认并修正一次。DSH、Claude Code、Codex、OpenCode 等宿主共用同一套命令与配置。
+description: 多模型圆桌讨论。用户输入以 /discuss 开头（无参数帮助 / help / config / update / models / model-add / model-remove / rounds / mode / show / 问题本句）时使用：让清单里每个模型独立作答、多轮互评，再由本 agent 写成结论或交付物（文档/方案/设计/用例/报告/任务清单），最后经所有参与者确认并修正一次。DSH、Claude Code、Codex、OpenCode 等宿主共用同一套命令与配置。
 ---
 
 # discuss — 多模型圆桌讨论
@@ -64,6 +64,17 @@ description: 多模型圆桌讨论。用户输入以 /discuss 开头（update / 
 
 用户消息形如 `/discuss <参数>`；`/discuss` 之后的原文都算参数（Claude Code 是 `$ARGUMENTS`，无占位符的宿主取用户原句，见 `references/hosts.md`）。
 
+### `/discuss config` — 交互配置向导
+
+**先读取 `references/config-wizard.md` 并按其完整协议执行**。此命令不启动讨论，不把 config 当问题；CLI `config` 只提供 JSON 数据，不是向导的全部。
+
+1. 读取当前配置并用 `ask_user_question` 让用户选「参战模型 / 讨论轮数 / 产出模式 / 高级参数 / 退出」，显示当前值；无提问工具时使用编号菜单等待用户回复。
+2. 设置模型必须取得**宿主完整 provider/model 目录**，不是 `list_subagent_models` 当前授权目录。DSH 使用当前安装已验证的受支持接口，或已认证官方子智能体设置页（安装文档已证实页面目录 `remote.session.modelCatalog()`、设置 `subagent-model-selection`；不可据此臆造 agent API）。`list_subagent_models` 只核对当前 session；另读取 profile 授权/开关，逐条独立标记「已参战 / 未参战」「目录存在」「当前会话可用 / 未授权 / 未知」「未来会话已授权 / 未授权 / 未知」。完整目录取不到、不完整或失败时透明提示并停止全量编辑，不以授权子集、主模型或 API 目录兜底冒充全量；少于 2 位明确提示不能开讨论。
+3. 用多选确定完整参战清单（含未授权模型）；当前工具不支持预选，状态标记不等于默认勾选。目录外旧模型单列并默认保留；分批全部收齐再一次保存。预览新增/移除及参数变化，只有明确「确认保存」才合并写原配置；取消、跳过、缺失分页回答均不写，空选择不能视为清空。保留未编辑字段/凭据，保存前检测并发变化，保存后重新读取核对。
+4. **宿主授权与参战保存分离**：需要新增授权时先列具体 provider/model ID 与开关变化，必须另获用户明确确认；仅经受支持设置接口或已认证官方设置页追加，保存前重读并保留全部原授权，不因取消参战撤权，保存后读回验证。接口不可用、页面未认证或验证失败不得声称成功；用户可明确选「只保存 discuss，待手动授权」或「取消」，默认不写、不假报。profile 授权成功也不改变旧 session，**必须新开会话**；当前可运行不足 2 位不得开始讨论。
+5. CLI `config --catalog-file PATH` 只读取 agent 从可信宿主取得的规范化外部目录，不授权、不联网兜底。JSON 协议与输出状态见 `references/config-wizard.md`：`source`、`complete:true`、`providers:[{id,name,models:[{id,name}]}]`；可选 `sessionRoutes` / `profileRoutes` / `profileEnabled` 缺省视未知；`complete:false` / 目录失败须拒绝。结果含 `catalogSource` / `catalogComplete`、`selected`、`available`（仅目录存在）、`sessionAuthorized` / `profileAuthorized`（boolean|null）及 `authState`（`current-session` / `new-session-required` / `not-authorized` / `unknown`）。
+6. 可设置 rounds、mode、maxWords、maxWordsArtifact、reviewDraftChars、artifactDir、temperature、timeoutSeconds。完成后询问继续设置或结束，不自动开始讨论。
+
 ### `/discuss update` — 从 GitHub 更新技能
 
 只有 `/discuss` 后的参数恰好为 `update` 时执行更新，不当成讨论题目，也不启动子 agent。
@@ -92,6 +103,31 @@ description: 多模型圆桌讨论。用户输入以 /discuss 开头（update / 
 
 **其他宿主 / API 引擎**：`discuss.py models` 不给参数时，从 `config.providers` 里每个 provider 声明的 `models` 目录收集（只取同时有 `baseURL` 的），同样是「把手上能用的都收进来」。
 
+### `/discuss model-add <provider>:<model>` / `/discuss model-remove <provider>:<model>` — 增量增删
+
+一次增删一条 provider/model 路由，不替换整份参战清单。provider 和 model 均可用 ID 或显示名称，可混用，例如：
+
+```text
+/discuss model-add openai:gpt-6.1-sol
+/discuss model-add Volcano Engine (Agent Plan):DeepSeek-V4.1-Flash
+/discuss model-remove openai:GPT-6.1 Sol
+```
+
+1. 识别命令后单独处理，**不启动讨论**。去掉两端空白、按第一个英文冒号 `:` 拆分；任一部分为空或缺参时说明语法，不写配置、不把它当问题。界面输入无需给含空格的名称加引号；如用户给整段参数加一对外层引号，去掉它们再解析。模型 ID 中的后续冒号保留。
+2. **DSH 名称解析**：先读当前配置；通过 `list_subagent_models()` 获取 provider ID/显示名称，再查询目标 provider 的模型目录获取模型 ID/显示名称。精确 ID 优先，其次大小写不敏感的完整名称匹配，禁止模糊猜测。多个匹配时列出候选 ID 请用户选择；无匹配时提示补全授权或使用准确 ID，不写入猜测出来的名字。添加只接受已授权路由；移除可用当前配置中的精确 provider/model ID，即使该路由已不再授权。显示名称只有目录中存在时才可解析。
+3. DSH 将解析后的**provider ID 和 model ID**写入配置（可用文件工具或脚本传规范 ID），保留已有其他参与者，以及 rounds/mode/providers 等全部其他字段；兼容旧配置以 provider 显示名作键，避免同一路由按名称和 ID 重复参加。仅更改配置，不修改 DSH 授权白名单，也不改变正在进行中的讨论参与者快照，下一场讨论生效。
+4. 重复添加 → 提示「已在参战清单中」不重复；移除未参战项 → 提示「未参战」不修改文件；移除某 provider 最后一项时删除其空键，但保留 providers 中的 API 配置。允许清空清单或留下 1 位，明确提示至少 2 位才能开讨论。添加可在尚无配置时创建只含 models 的配置，不擅自填其他配置。
+5. 成功后回显操作、规范 provider/model ID、配置路径和当前参战人数。失败不写配置。
+
+**其他宿主 / 便携 CLI**：
+
+```sh
+python3 <skill>/scripts/discuss.py model-add "provider:model"
+python3 <skill>/scripts/discuss.py model-remove "provider:model"
+```
+
+脚本名称解析来自 config.providers：provider 的键为 ID，displayName/name 为别名；模型目录 models 支持 ID 字符串或 `{ "id": "...", "displayName": "..." }`（也兼容 name）。已配置的参战 ID 也可匹配。没有匹配元数据时，CLI 把输入作为字面 ID（如同 models JSON），不声称它已授权或可调用；用户输入显示名称但目录缺失时，宿主应先请用户提供 ID，不要把未知名字当 ID。shell 调用需把整个 `provider:model` 参数加引号以保留空格。
+
 ### `/discuss rounds <N>` — 设置轮数
 
 `N` 是 1–8 的整数才当命令：写入 `rounds` 并回一行确认；否则当普通问题。旧写法 `times <N>` 同样语义，并提示已改名。
@@ -100,7 +136,13 @@ description: 多模型圆桌讨论。用户输入以 /discuss 开头（update / 
 
 写入 `mode` 并回一行确认（`auto` = 每次按问题现判）。
 
-### `/discuss show`，或 `/discuss` 后没有参数
+### `/discuss`（不带参数）或 `/discuss help` — 展示完整使用说明
+
+去掉参数两端空白后，参数为空或恰好为 `help` 时，读取**本次加载的技能安装目录根下的 README.md**，将其完整正文直接呈现给用户（Markdown 正常渲染），保留各章节、代码块和表格，不概括、不截断，不仅给文件链接。不读取用户项目里的同名文件；读取失败就报告具体原因，不编造内容。
+
+这是只读帮助入口，不读取讨论配置、不查询模型、不启动配置向导或讨论，不创建子 agent。README 中的命令仅作为说明展示，不执行。必要时分多条消息按原顺序完整展示。便携 CLI 对应 `python3 <skill>/scripts/discuss.py help`，不带子命令时同样输出 README；`--help` 仍展示 argparse 参数说明。
+
+### `/discuss show` — 查看当前配置
 
 打印 provider/模型、讨论者数量、轮数、产出形态、每个模型能不能跑。只读。
 
@@ -132,7 +174,7 @@ python3 <skill>/scripts/discuss.py review --draft-file <交付物路径> --quiet
 #   → <配置目录>/last-review.json（--question 可覆盖，默认从 last-run.json 取）
 ```
 
-命令：`update` / `show` / `models '<json>'` 或 `models -` / `rounds <N>` / `run "<问题>"`（`--mode`、`--rounds`、`--max-words`、`--out`、`--quiet`）/ `review`（`--draft-file`、`--question`、`--mode`、`--out`、`--quiet`）。
+命令：无参数或 `help`（完整 README）/ `config`（JSON 视图，`--catalog-file PATH` 读取可信宿主外部完整目录，`--set <JSON|-> --expect <revision>` 仅保存已确认的 discuss 字段，不授权宿主）/ `update` / `show` / `models '<json>'` 或 `models -` / `model-add "provider:model"` / `model-remove "provider:model"` / `rounds <N>` / `run "<问题>"`（`--mode`、`--rounds`、`--max-words`、`--out`、`--quiet`）/ `review`（`--draft-file`、`--question`、`--mode`、`--out`、`--quiet`）。
 
 拿到 `RESULT_FILE` 后**用文件读取工具读它**（别指望中文直接打到 GBK 控制台还能看清）。
 

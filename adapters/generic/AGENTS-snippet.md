@@ -7,8 +7,10 @@
 
 当用户输入以 `/discuss` 开头时，按下面的规则处理（参数 = 用户原句里 `/discuss` 之后的文本）：
 
-1. 读 `./discuss/SKILL.md`（装了别处就换成实际路径），严格照它的命令语法和流程执行；没有参数时执行 `show`。
+1. 读 `./discuss/SKILL.md`（装了别处就换成实际路径），严格照它的命令语法和流程执行；没有参数或参数恰为 `help` 时，读取技能安装目录根下 README.md 并完整展示正文（不概括、不仅给链接），随后停止；不运行 show/run，不读配置，不执行 README 中的命令。
 2. 参数恰为 `update` 时只执行 `python3 "<技能实际安装目录>/scripts/discuss.py" update`，报告结果后停止，不当成讨论问题；不要对当前项目执行更新。其他配置命令也先按 SKILL.md 分流。
+   参数恰为 `config` 时读取技能目录下 `references/config-wizard.md`，按其协议用提问工具或编号回复执行向导；模型列全并标注已参战状态，预览确认后保存，取消不写，不进入 run。
+   `model-add` / `model-remove` 按 SKILL.md 解析后执行脚本对应子命令，整个 `provider:model` 加引号；报告后停止，错误也不转讨论。
    讨论用本目录下的脚本跑：
 
    ```sh

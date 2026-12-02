@@ -3,9 +3,13 @@
 """discuss — portable multi-model round-table engine (Python standard library only).
 
 Subcommands:
+  help                        print the installed README (default when no command)
   update                      fast-forward this skill from its official GitHub origin
+  config                      wizard data; --set applies a confirmed settings patch
   show                        show config, participants, credential state
   models '<json>'             set the participant list ('-' reads JSON from stdin)
+  model-add 'provider:model'   add one participant by ID or catalog display name
+  model-remove 'provider:model' remove one participant
   rounds <N>                  set the round count (1-8)
   run "<question>"            run every round and write the transcript
 
@@ -17,7 +21,9 @@ goes to a JSON file (RESULT_FILE) and optionally to stdout.
 """
 
 import argparse
+import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -154,7 +160,9 @@ def models_from_providers(cfg):
             continue
         if not entry.get("baseURL"):
             continue
-        collected[key] = [str(model) for model in ids]
+        model_ids = [model for model, aliases in catalog_models(entry)]
+        if model_ids:
+            collected[key] = model_ids
     return collected
 
 
@@ -197,6 +205,90 @@ def cmd_models(cfg, path, raw):
             print("  WARNING: %s is not defined in config.providers (no baseURL/apiKey)" % person["provider"])
         elif not entry.get("baseURL"):
             print("  WARNING: %s has no baseURL" % person["provider"])
+
+
+def catalog_models(entry):
+    """Accept ID strings or {id, displayName/name} records in provider catalogs."""
+    records = []
+    for item in entry.get("models") or []:
+        if isinstance(item, str):
+            records.append((item, []))
+        elif isinstance(item, dict) and isinstance(item.get("id"), str):
+            records.append((item["id"], [item.get("displayName"), item.get("name")]))
+    return records
+
+
+def match_identity(wanted, records, kind):
+    """IDs take priority; aliases are exact, case-insensitive and never fuzzy."""
+    ids = {key for key, aliases in records if key == wanted}
+    if not ids:
+        ids = {key for key, aliases in records if key.casefold() == wanted.casefold()}
+    if not ids:
+        ids = {key for key, aliases in records
+               if any(isinstance(alias, str) and alias.casefold() == wanted.casefold() for alias in aliases)}
+    if len(ids) > 1:
+        die("ambiguous %s %r; use an exact ID: %s" % (kind, wanted, ", ".join(sorted(ids))))
+    return next(iter(ids)) if ids else None
+
+
+def cmd_model_change(cfg, path, selector, adding):
+    if ":" not in selector:
+        die("expected provider:model (provider/model ID or display name)")
+    provider_text, model_text = (part.strip() for part in selector.split(":", 1))
+    if not provider_text or not model_text:
+        die("provider and model must both be non-empty: provider:model")
+    providers = cfg.get("providers") or {}
+    models = cfg.get("models") or {}
+    if not isinstance(providers, dict) or not isinstance(models, dict):
+        die("config.providers and config.models must be objects")
+    provider_records = [(key, [entry.get("displayName"), entry.get("name")])
+                        for key, entry in providers.items() if isinstance(entry, dict)]
+    # Resolve stored legacy display-name keys through the same catalog.
+    def provider_id(value):
+        return match_identity(value, provider_records, "provider") or value
+
+    known = provider_records + [(provider_id(key), [key]) for key in models]
+    provider = match_identity(provider_text, known, "provider") or provider_text
+    entry = providers.get(provider) or {}
+    model_records = catalog_models(entry) if isinstance(entry, dict) else []
+    current = {}
+    for key, values in models.items():
+        if isinstance(values, str):
+            values = [values]
+        if not isinstance(values, list) or any(not isinstance(value, str) for value in values):
+            die("config.models entries must be model ID lists")
+        current[key] = list(values)
+    matching_keys = [key for key in current if provider_id(key) == provider]
+    for key in matching_keys:
+        model_records.extend((value, []) for value in current[key])
+    model = match_identity(model_text, model_records, "model") or model_text
+    selected = []
+    for key in matching_keys:
+        for value in current[key]:
+            value = match_identity(value, model_records, "model") or value
+            if value not in selected:
+                selected.append(value)
+    present = model in selected
+    if adding == present:
+        print("No change: %s:%s %s" % (provider, model, "already participates" if adding else "is not participating"))
+        return
+    if adding:
+        selected.append(model)
+    else:
+        selected.remove(model)
+    # Touch only this provider's selection; all unrelated config is preserved.
+    for key in matching_keys:
+        del current[key]
+    if selected:
+        current[provider] = selected
+    updated = dict(cfg, models=current)
+    save_config(path, updated)
+    count = len(flatten_participants(current))
+    print("%s %s:%s" % ("Added" if adding else "Removed", provider, model))
+    print("config: %s" % path)
+    print("participants: %d" % count)
+    if count < 2:
+        print("WARNING: a round-table needs at least 2 participants before running.")
 
 
 def cmd_rounds(cfg, path, raw):
@@ -606,20 +698,245 @@ def cmd_update():
     print("Reload SKILL.md or start a new conversation to use the updated instructions.")
 
 
+# ---------------------------------------------------------------- configuration wizard support
+
+CONFIG_DEFAULTS = {
+    "rounds": DEFAULT_ROUNDS, "mode": "auto", "maxWords": DEFAULT_MAX_WORDS,
+    "maxWordsArtifact": DEFAULT_MAX_WORDS_ARTIFACT, "reviewDraftChars": DEFAULT_REVIEW_CHARS,
+    "artifactDir": "./discuss-out", "temperature": DEFAULT_TEMPERATURE,
+    "timeoutSeconds": DEFAULT_TIMEOUT,
+}
+
+
+def config_revision(cfg):
+    return hashlib.sha256(json.dumps(cfg, sort_keys=True, ensure_ascii=True).encode("utf-8")).hexdigest()
+
+
+def validate_host_catalog(data):
+    """Validate a host adapter snapshot; never discover routes from session permissions."""
+    if not isinstance(data, dict) or data.get("complete") is not True:
+        die("host catalog is incomplete; refusing model replacement")
+    if not isinstance(data.get("source"), str) or not data["source"].strip():
+        die("host catalog requires a source description")
+    providers = data.get("providers")
+    if not isinstance(providers, list):
+        die("host catalog providers must be a list")
+    def identifier(value):
+        return isinstance(value, str) and bool(value.strip())
+    provider_ids = set()
+    for provider in providers:
+        if not isinstance(provider, dict) or not identifier(provider.get("id")):
+            die("host catalog provider must have a non-empty ID")
+        if provider["id"] in provider_ids:
+            die("duplicate host catalog provider ID")
+        provider_ids.add(provider["id"])
+        if not isinstance(provider.get("models"), list):
+            die("host catalog provider models must be a list")
+        seen = set()
+        for model in provider["models"]:
+            if not isinstance(model, dict) or not identifier(model.get("id")):
+                die("host catalog model must have a non-empty ID")
+            if model["id"] in seen:
+                die("duplicate host catalog model ID")
+            seen.add(model["id"])
+            if "name" in model and not identifier(model["name"]):
+                die("host catalog model name must be a non-empty string")
+        if "name" in provider and not identifier(provider["name"]):
+            die("host catalog provider name must be a non-empty string")
+    for field in ("sessionRoutes", "profileRoutes"):
+        if field not in data:
+            continue
+        if not isinstance(data[field], list):
+            die("%s must be a list (omit it if authorization is unknown)" % field)
+        for route in data[field]:
+            if not isinstance(route, dict) or not identifier(route.get("provider")) or not identifier(route.get("model")):
+                die("%s must contain provider/model ID pairs" % field)
+    if "profileEnabled" in data and type(data["profileEnabled"]) is not bool:
+        die("profileEnabled must be boolean or omitted")
+    return data
+
+
+def host_authorization(route, snapshot):
+    session = None if "sessionRoutes" not in snapshot else route in {
+        (r["provider"], r["model"]) for r in snapshot["sessionRoutes"]}
+    enabled = snapshot.get("profileEnabled")
+    if enabled is False:
+        profile = False
+    elif enabled is True and "profileRoutes" in snapshot:
+        profile = route in {(r["provider"], r["model"]) for r in snapshot["profileRoutes"]}
+    else:
+        profile = None
+    state = ("current-session" if session is True else
+             "new-session-required" if profile is True else
+             "not-authorized" if profile is False else "unknown")
+    return {"sessionAuthorized": session, "profileAuthorized": profile, "authState": state}
+
+
+def config_view(cfg, path, host_catalog=None):
+    """Safe wizard input: selections, defaults and catalogs, never credential values."""
+    if not isinstance(cfg, dict):
+        die("configuration must be a JSON object")
+    providers = cfg.get("providers") or {}
+    models = cfg.get("models") or {}
+    if not isinstance(providers, dict) or not isinstance(models, dict):
+        die("config.providers and config.models must be objects")
+    source = "config.providers (declared API catalog; not full host catalog or authorization)"
+    complete = False
+    if host_catalog is not None:
+        validate_host_catalog(host_catalog)
+        source, complete = host_catalog["source"], True
+        # A host snapshot is authoritative for directory enumeration; no baseURL required.
+        providers = {p["id"]: {"displayName": p.get("name", p["id"]),
+                                "models": [{"id": m["id"], "name": m.get("name", m["id"])}
+                                           for m in p["models"]]}
+                     for p in host_catalog["providers"]}
+    records = [(key, [entry.get("displayName"), entry.get("name")])
+               for key, entry in providers.items() if isinstance(entry, dict)]
+    selected = set()
+    for provider, values in models.items():
+        canonical = match_identity(provider, records, "provider") or provider
+        entry = providers.get(canonical) or {}
+        catalog = catalog_models(entry) if isinstance(entry, dict) else []
+        if isinstance(values, str):
+            values = [values]
+        if not isinstance(values, list) or any(not isinstance(value, str) for value in values):
+            die("config.models entries must be model ID lists")
+        for model in values:
+            selected.add((canonical, match_identity(model, catalog, "model") or model))
+    options = []
+    available = set()
+    for provider, entry in providers.items():
+        if not isinstance(entry, dict) or (host_catalog is None and not entry.get("baseURL")):
+            continue
+        for model, aliases in catalog_models(entry):
+            route = (provider, model)
+            if route in available:
+                continue
+            available.add(route)
+            options.append({"provider": provider, "providerName": entry.get("displayName") or entry.get("name") or provider,
+                            "model": model, "modelName": next((a for a in aliases if a), model),
+                            "selected": route in selected, "available": True})
+    for provider, model in sorted(selected - available):
+        options.append({"provider": provider, "providerName": provider, "model": model,
+                        "modelName": model, "selected": True, "available": False})
+    for option in options:
+        route = (option["provider"], option["model"])
+        option.update(host_authorization(route, host_catalog or {}))
+    return {"config": str(path), "revision": config_revision(cfg),
+            "settings": {key: {"value": cfg.get(key, default), "explicit": key in cfg}
+                         for key, default in CONFIG_DEFAULTS.items()},
+            "models": options, "catalogSource": source, "catalogComplete": complete}
+
+
+def validate_config_patch(patch):
+    if not isinstance(patch, dict):
+        die("config patch must be a JSON object")
+    for key, value in patch.items():
+        if key == "models":
+            if not isinstance(value, dict):
+                die("models must be an object")
+            for provider, ids in value.items():
+                if not provider.strip() or not isinstance(ids, list) or not ids:
+                    die("models must map non-empty provider IDs to non-empty lists (use {} to clear all)")
+                if any(not isinstance(model, str) or not model.strip() for model in ids):
+                    die("models entries must be non-empty model IDs")
+                if len(set(ids)) != len(ids):
+                    die("duplicate model IDs in provider %s" % provider)
+        elif key == "mode":
+            if value not in ("auto", MODE_TEXT, MODE_ARTIFACT):
+                die("mode must be auto, text or artifact")
+        elif key == "artifactDir":
+            if not isinstance(value, str) or not value.strip():
+                die("artifactDir must be a non-empty path string")
+        elif key in ("rounds", "maxWords", "maxWordsArtifact", "reviewDraftChars"):
+            if type(value) is not int or value < 1 or (key == "rounds" and value > MAX_ROUNDS):
+                die("%s must be a positive integer%s" % (key, " between 1 and 8" if key == "rounds" else ""))
+        elif key in ("temperature", "timeoutSeconds"):
+            if type(value) not in (int, float) or not math.isfinite(value):
+                die("%s must be a finite number" % key)
+            if (key == "temperature" and not 0 <= value <= 2) or (key == "timeoutSeconds" and value <= 0):
+                die("temperature must be 0-2; timeoutSeconds must be greater than zero")
+        else:
+            die("unsupported wizard setting: %s" % key)
+
+
+def cmd_config(cfg, path, raw=None, expected=None, catalog_file=None):
+    if not isinstance(cfg, dict):
+        die("configuration must be a JSON object")
+    snapshot = None
+    if catalog_file is not None:
+        try:
+            snapshot = json.loads(Path(catalog_file).expanduser().read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            die("cannot read host catalog (%s)" % exc)
+        validate_host_catalog(snapshot)
+    if raw is None:
+        print(json.dumps(config_view(cfg, path, snapshot), ensure_ascii=True, indent=2))
+        return
+    if raw == "-":
+        raw = sys.stdin.read()
+    try:
+        patch = json.loads(raw)
+    except ValueError as exc:
+        die("invalid config patch JSON: %s" % exc)
+    validate_config_patch(patch)
+    # Re-read so a wizard doesn't silently overwrite edits made while it was open.
+    latest = load_config(path)
+    if not isinstance(latest, dict):
+        die("configuration must be a JSON object")
+    if expected is not None and config_revision(latest) != expected:
+        die("configuration changed while the wizard was open; reload and confirm again")
+    if snapshot is not None and "models" in patch:
+        visible = config_view(latest, path, snapshot)
+        known = {(row["provider"], row["model"]) for row in visible["models"]}
+        proposed = {(p, m) for p, ids in patch["models"].items() for m in ids}
+        if proposed - known:
+            die("selection includes models outside the host catalog and existing selection; reload the catalog")
+    updated = dict(latest, **patch)
+    if updated == latest:
+        print("No change: configuration not written.")
+        return
+    save_config(path, updated)
+    print("Saved configuration: %s" % path)
+    print("Changed settings: %s" % ", ".join(sorted(patch)))
+    if "models" in patch and len(flatten_participants(patch["models"])) < 2:
+        print("WARNING: a round-table needs at least 2 participants before running.")
+
+
 # ---------------------------------------------------------------- CLI
+
+def cmd_help():
+    """Read the installed README, independent of cwd and discussion configuration."""
+    path = Path(__file__).resolve().parent.parent / "README.md"
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError) as exc:
+        die("cannot read skill README: %s" % exc)
+    sys.stdout.write(text)
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="discuss", description="multi-model round-table engine")
     parser.add_argument("--config", help="path to config.json")
     sub = parser.add_subparsers(dest="command")
 
+    sub.add_parser("help", help="print the installed skill README (also the default command)")
     sub.add_parser("update", help="fast-forward this skill from its official GitHub origin")
     sub.add_parser("show", help="show config, participants and credential state")
+    p_config = sub.add_parser("config", help="wizard JSON view or validated partial settings save")
+    p_config.add_argument("--set", dest="patch", help="confirmed settings patch JSON; '-' reads stdin")
+    p_config.add_argument("--expect", help="revision from config view, to reject concurrent edits")
+    p_config.add_argument("--catalog-file", help="trusted full host model catalog JSON snapshot; never grants authorization")
 
     p_models = sub.add_parser("models", help="set participant models (omit the list to auto-fill)")
     p_models.add_argument("json", nargs="?", default=None,
                           help='{"provider":["model-a","model-b"]}; "-" reads stdin; '
                                'omit to auto-fill from every provider catalog in config.providers')
+
+    for command, help_text in (("model-add", "add one participant"),
+                               ("model-remove", "remove one participant")):
+        p_model = sub.add_parser(command, help=help_text)
+        p_model.add_argument("selector", help="provider:model (IDs or catalog display names)")
 
     p_rounds = sub.add_parser("rounds", help="set round count")
     p_rounds.add_argument("n")
@@ -646,16 +963,23 @@ def main(argv=None):
     p_review.add_argument("--quiet", action="store_true", help="print only RESULT_FILE")
 
     args = parser.parse_args(argv)
+    if args.command in (None, "help"):
+        cmd_help()
+        return 0
     if args.command == "update":
         cmd_update()
         return 0
     path = resolve_config_path(args.config)
     cfg = load_config(path)
 
-    if args.command == "show":
+    if args.command == "config":
+        cmd_config(cfg, path, args.patch, args.expect, args.catalog_file)
+    elif args.command == "show":
         cmd_show(cfg, path)
     elif args.command == "models":
         cmd_models(cfg, path, args.json)
+    elif args.command in ("model-add", "model-remove"):
+        cmd_model_change(cfg, path, args.selector, adding=args.command == "model-add")
     elif args.command == "rounds":
         cmd_rounds(cfg, path, args.n)
     elif args.command == "run":

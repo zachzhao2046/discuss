@@ -4,6 +4,12 @@
 
 一份 skill、一份配置、一条命令，DSH / Claude Code / Codex / OpenCode / TRAE / Antigravity 等宿主都能用。
 
+## 查看完整帮助
+
+输入 `/discuss`（不带参数）或 `/discuss help`，会直接展示本 README 的完整内容，不启动讨论或读取当前配置。查看当前参战模型、轮数和模式请使用 `/discuss show`。
+
+便携 CLI 的 `python3 scripts/discuss.py`（无子命令）及 `python3 scripts/discuss.py help` 同样输出本 README；`--help` 仍显示 CLI 参数用法。
+
 ## 快速开始（DSH 新人安装指南）
 
 五步，从零到一场圆桌讨论。
@@ -74,6 +80,7 @@ discuss/
   SKILL.md                 协议本体（宿主无关）：命令、配置、轮次 + 最终确认、结论格式
   references/
     hosts.md               各宿主怎么注册 /discuss、怎么指定子代理模型
+    config-wizard.md       交互配置向导、模型多选、确认与安全保存
     dsh-native.md          DSH 原生引擎（持久子 agent / workflow 单跑），含确认轮
   scripts/
     discuss.py             便携 API 引擎（Python 标准库，任何宿主都能跑）
@@ -97,6 +104,85 @@ discuss/
 3. 主 agent 落笔**草稿**：text 是一段结论；artifact 是写进 `<artifactDir>/<slug>.md` 的完整文件。
 4. **确认轮**：草稿发给同一批参与者，每人回 `accept`/`revise` + 最多 3 条必须改的点。
 5. 主 agent 按评价**修正一次**，输出终稿（artifact 模式把「附录：确认与修正」写进文件；text 模式在对话里给「确认与修正」小节）。
+
+## 配置向导
+
+```text
+/discuss config
+```
+
+主 agent 会先询问要设置什么：**参战模型、讨论轮数、产出模式或高级参数**，再逐步引导。
+
+模型设置从**宿主完整目录**列出全部 provider/model（包括尚未授权的模型），而非只列 `list_subagent_models` 当前会话授权子集。DSH 目录来自当前安装已验证的受支持接口或**已认证官方子智能体设置页**；安装文档已证实页面目录为 `remote.session.modelCatalog()`，设置标识为 `subagent-model-selection`，但这不代表存在可随意调用的同名 agent API。不能臆造 API、在 `page.evaluate` 中猜全局对象、硬编码未验证 RPC 或绕过认证；不承诺已提供专用 DSH API 插件。需要认证时交接用户完成，用户跳过则退出且不修改。
+
+每条路由独立显示「已参战 / 未参战」「目录存在」「当前会话可用 / 未授权 / 未知」「未来新会话已授权 / 未授权 / 未知」。目录存在不等于已授权；参战人数不等于可运行人数。用户通过多选确定保存后的完整参战清单，再预览新增/移除并确认保存。纯 API 模式可以使用配置声明的 API 目录，但不能称其为 DSH 完整目录，也不能推断宿主授权。
+
+- 当前提问工具不支持默认预勾选，因此用状态标签提示已有配置；**勾选的是最终完整清单，不只是要新增的模型**。
+- 已配置但不在可选目录中的模型会单列并默认保留，不悄悄删除；清空清单要单独确认。
+- 模型多时分 provider/分页收集，全部完成后一次保存；任何一步跳过或取消均不修改配置。
+- 高级参数包括字数预算、送审预算、交付目录、temperature 和便携 API 超时；未编辑参数和凭据原样保留。
+- 发现向导打开后配置被其他操作修改，会要求重新确认，避免覆盖。
+- 宿主完整目录不可取、不完整或读取失败时透明提示，停止模型全量替换，**不自动拿已授权子集或 API 目录兜底冒充全量**；少于 2 个当前可运行模型时不能开始讨论。
+
+### 授权与参战是两回事
+
+选中模型只表示参战意愿，不自动同意修改宿主。需要新增授权时，agent 必须列出**具体 provider/model ID 新增列表**及模型选择开关变化，再单独请求明确确认。授权只通过当前安装已验证的受支持设置接口或已认证官方设置页进行；保存前重读，**保留全部原授权，仅追加**，不因取消参战或清空 discuss 清单撤销权限。保存后必须读回核对，按钮点击成功不算验证成功。
+
+接口不可用、页面未认证或读回失败时不得声称成功；用户可以明确选择**「只保存 discuss，待手动授权」或「取消」**，跳过默认不写，不假报已授权。宿主与 discuss 不是原子保存，部分失败应分别说明实际结果。即使 profile 授权保存并验证成功，**旧 session 不会即时获得权限，必须新开会话**；新会话再核对当前可用路由。
+
+### CLI 外部目录接口
+
+交互由宿主提问工具实现，非交互终端不会弹出复选框。CLI **只读取目录数据、保存 discuss 配置，不授权宿主、不自动抓取宿主目录**：
+
+```sh
+python3 scripts/discuss.py config
+# API 配置目录视图；不能当作 DSH 全量目录或授权证据
+python3 scripts/discuss.py config --catalog-file "<PATH>"
+# agent 从可信宿主取得完整目录并规范化后，交给 CLI 读取
+python3 scripts/discuss.py config --catalog-file "<PATH>" --set - --expect <revision>
+# stdin 为已确认的 JSON patch；Windows 推荐此方式避免引号丢失
+python3 scripts/discuss.py config --set '{"rounds":4}' --expect <revision>
+```
+
+外部 JSON 格式：
+
+```json
+{
+  "source": "DSH authenticated official subagent settings / verified modelCatalog",
+  "complete": true,
+  "providers": [{"id": "openai", "name": "OpenAI", "models": [{"id": "gpt-6.1-sol", "name": "GPT-6.1 Sol"}]}],
+  "sessionRoutes": [{"provider": "openai", "model": "gpt-6.1-sol"}],
+  "profileRoutes": [{"provider": "openai", "model": "gpt-6.1-sol"}],
+  "profileEnabled": true
+}
+```
+
+`source` 与 `complete:true` 是 agent 对可信来源与完整性的声明，不是 CLI 对来源认证的证明。`sessionRoutes`、`profileRoutes`、`profileEnabled` 可分别省略，省略视为**未知**，不视为空/false；明确空列表才表示已知无授权。profile 开关 false 不代表授权所有模型。`complete:false`、文件读取/校验失败必须拒绝，避免以空目录误删；不会自动用 API 目录兜底冒充宿主全量。不传外部目录时，API 默认视图 `catalogComplete:false`，未知授权字段为 null。`--catalog-file` 也可用于 `config --set`，保存前验证完整性；拒绝新增既不在目录也不在旧选择中的路由，允许保留目录外旧项。
+
+JSON 结果包含 `catalogSource` / `catalogComplete`，每条路由包含 `selected`、`available`（仅目录存在，非调用保证）、`sessionAuthorized` / `profileAuthorized`（boolean|null），及 `authState`：`current-session` / `new-session-required` / `not-authorized` / `unknown`。当前会话已授权时优先标 `current-session`；仅未来已授权提示新会话。仍须展示当前/未来独立状态，不以综合标签掩盖未知。输出不显示密钥，保存后重新读取核对。
+
+完整交互、安全授权与数据协议见 `references/config-wizard.md`。
+
+## 增量添加 / 移除参战模型
+
+```text
+/discuss model-add openai:gpt-6.1-sol
+/discuss model-add Volcano Engine (Agent Plan):DeepSeek-V4.1-Flash
+/discuss model-remove openai:GPT-6.1 Sol
+```
+
+格式为 `provider:model`，两侧均支持 ID 或显示名称（可混用）。DSH 从已授权模型目录解析名称并存储规范 ID；重名时请用户选择，不模糊猜测。移除已失去授权的路由仍可使用配置里的精确 ID。
+
+只增删指定路由，保留其他参战模型、轮数、模式和 API 配置。重复添加和移除未参战项不会重复写入；允许移除到 0/1 位，但开讨论至少需要 2 位。配置变更只影响下一场讨论，不修改正在讨论的参与者，也不修改 DSH 模型授权。
+
+便携 CLI 同样支持（名称含空格时给整个参数加引号）：
+
+```sh
+python3 scripts/discuss.py model-add "openai:gpt-6.1-sol"
+python3 scripts/discuss.py model-remove "openai:GPT-6.1 Sol"
+```
+
+CLI 的名称解析来自 `config.providers`：provider 键是 ID，`displayName`/`name` 是别名，`models` 支持 ID 字符串或 `{"id":"gpt-6.1-sol","displayName":"GPT-6.1 Sol"}` 对象。没有目录匹配时 CLI 将输入按字面 ID 保存，不验证宿主授权；使用显示名称前请提供相应目录。DSH 无需把授权目录写入 API 配置，由主 agent 直接解析即可。
 
 ## 三种跑法
 
