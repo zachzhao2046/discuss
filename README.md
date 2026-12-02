@@ -74,7 +74,7 @@ discuss/
   SKILL.md                 协议本体（宿主无关）：命令、配置、轮次 + 最终确认、结论格式
   references/
     hosts.md               各宿主怎么注册 /discuss、怎么指定子代理模型
-    dsh-native.md          DSH 原生引擎（workflow / subagent），含确认轮脚本
+    dsh-native.md          DSH 原生引擎（持久子 agent / workflow 单跑），含确认轮
   scripts/
     discuss.py             便携 API 引擎（Python 标准库，任何宿主都能跑）
     config.example.json    配置样例
@@ -92,17 +92,18 @@ discuss/
 
 ## 一轮讨论的完整流程
 
-1. 第 1 轮：每位参与者**独立**作答（互相看不到）。
-2. 第 2…R 轮：每人拿到上一轮全部发言，先挑错、再修正、给更新后的结论（artifact 模式只交锋分歧点）。
+1. 第 1 轮：为每位参与者开一个**具名子 agent**，各自**独立**作答（互相看不到）。
+2. 第 2…R 轮：把上一轮全部发言发回**同一批子 agent**（DSH 用 `send_message`），先挑错、再修正、给更新后的结论（artifact 模式只交锋分歧点）。**不重开子 agent**——重开就等于让这位讨论者失忆，它不知道自己上一轮说过什么、为什么那么说。
 3. 主 agent 落笔**草稿**：text 是一段结论；artifact 是写进 `<artifactDir>/<slug>.md` 的完整文件。
-4. **确认轮**：草稿发给所有参与者，每人回 `accept`/`revise` + 最多 3 条必须改的点。
+4. **确认轮**：草稿发给同一批参与者，每人回 `accept`/`revise` + 最多 3 条必须改的点。
 5. 主 agent 按评价**修正一次**，输出终稿（artifact 模式把「附录：确认与修正」写进文件；text 模式在对话里给「确认与修正」小节）。
 
-## 两个引擎
+## 三种跑法
 
-| 引擎 | 什么时候用 | 需要什么 |
+| 跑法 | 什么时候用 | 需要什么 |
 |---|---|---|
-| 宿主原生 fan-out | 宿主自己能给子任务指定模型（DSH 的 `workflow`、Claude Code 的子代理） | 宿主已登录/已授权，**不用 API key** |
+| DSH 原生·持久子 agent | 宿主是 DSH：`subagent` 开人 + `send_message` 续聊，**全程复用同一批子 agent**，模型有真记忆 | 宿主已授权子 agent 模型路由，**不用 API key** |
+| DSH 原生·`workflow` 单跑（降级） | 只跑一轮 / 不打算续聊 / 主 agent 回合数必须压到最低 | 同上；但每轮都是新子 agent，**没有记忆**，只能回灌各自原话 |
 | `scripts/discuss.py` | 其余所有宿主，或想用宿主拿不到的外部模型 | 配置里每个 provider 的 `baseURL` + `apiKeyEnv` |
 
 API 引擎：
@@ -125,7 +126,7 @@ python3 scripts/discuss.py review --draft-file discuss-out/x.md --quiet   # → 
 
 放到任一技能根目录即可，例如用户级 `~/.agents/skills/discuss`（或 `~/.dsh/skills/discuss`、项目内 `.dsh/skills/discuss`）。新会话里会直接出现在技能目录，输入 `/discuss ...` 触发。
 
-DSH 里**优先用原生引擎**（`workflow`），不用配 API key；子 agent 能用哪些模型由 **Plugins → Subagent → Model selection** 决定。
+DSH 里**优先用原生引擎**（`subagent` + `send_message` 的持久参与者，**不是** `workflow`），不用配 API key；子 agent 能用哪些模型由 **Plugins → Subagent → Model selection** 决定。`workflow` 每次 `agent()` 都是新子 agent，没有句柄可续，只适合「一次跑完、不续聊」。
 
 ### Claude Code / Codex / OpenCode / TRAE / Antigravity
 

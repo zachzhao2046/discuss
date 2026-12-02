@@ -7,7 +7,7 @@ description: 多模型圆桌讨论。用户输入以 /discuss 开头（models / 
 
 一个问题交给多个模型分别作答，让它们读到彼此的发言后多轮交锋，最后由本 agent 汇总——**产出的可能是一段结论，也可能是一份能直接用的交付物**（开发文档、架构设计、任务拆分、测试用例、财务/调研报告、营销/推广计划……）。
 
-两条铁律：第 1 轮谁都不许看到别人的答案（否则立刻趋同）；修正只做一轮（否则结论被平均化）。
+三条铁律：第 1 轮谁都不许看到别人的答案（否则立刻趋同）；**同一个讨论者从头到尾只有一个 agent 实例**——第 2 轮起必须续聊，不许重开，重开就等于失忆；修正只做一轮（否则结论被平均化）。
 
 ## 第一次用（三行版）
 
@@ -99,7 +99,7 @@ description: 多模型圆桌讨论。用户输入以 /discuss 开头（models / 
 1. 读配置。没有配置 → 回「还没有配置参战模型」，给一段可直接改用的 `models` JSON，**不要**用代替模型假装讨论过。
 2. 展平成 `[{label, provider, model}]`，label 用模型 id（同 id 多次出现时加 provider 前缀）。判定 `mode`（配置的 `mode` 或按上面规则现判）。
 3. 可跑的少于 2 位 → 不跑，说清缺什么、去哪儿补。
-4. 跑讨论（引擎见下）。
+4. 跑讨论（引擎见下；DSH 走「持久参与者」路线，见 `references/dsh-native.md`）。
 5. **第一稿是你的活，不要外包**：读完全部轮次，写结论草稿——`text` 就是一段结论；`artifact` 是完整交付物，写到 `<artifactDir>/<slug>.md`。
 6. **最终确认**：把草稿发给所有参与者。用 `text` 模板评「结论是否吸纳了你的观点、有没有事实错误/过度概括」；用 `artifact` 模板评「完整性、可执行性、内部一致性、事实与风险、被抹平的分歧」。每人回一个 JSON：`accept`/`revise` + 最多 3 条必须改的 + 按章节怎么改 + 一句话理由。
 7. **修正一次**：只采纳有论据的意见，驳回的写清理由。`artifact` 模式把终稿写回同一个文件（或 `v2`），并在文件末尾加「附录：确认与修正」。
@@ -109,8 +109,10 @@ description: 多模型圆桌讨论。用户输入以 /discuss 开头（models / 
 
 ## 引擎选择
 
-1. **宿主原生 fan-out，且能给每个子任务指定不同 provider+model**（目前确认只有 DSH 的 `workflow`）→ 用宿主自己的认证，**不需要 API key**。DSH 脚本见 `references/dsh-native.md`（含 artifact 分支与确认轮）。Claude Code / Codex / OpenCode / TRAE / Antigravity 的子 agent 只能在自家模型里选档位，做不了跨厂商——直接走第 2 条。
-2. **便携 API 引擎** `scripts/discuss.py`（只用 Python 标准库），任何能跑 shell 的宿主都能用：
+选择顺序：DSH 原生（有 `subagent` + `send_message`）→ 便携 API 引擎（其余宿主）→ `workflow` 单跑（只在不能续聊又必须省回合时）。
+
+1. **DSH 原生（首选）**：`subagent` 给每位讨论者开一个**具名**子 agent（`name` + `provider`/`model`），整场讨论——第 1 轮开人、第 2…R 轮、确认轮——全部用 `send_message` 发给同一批人。只有这样模型才记得住自己前几轮的推理。**不要用 `workflow` 跑多轮**：它每次 `agent()` 都是全新子 agent，工具只回最终 JSON、没有句柄可续，第 2 轮起必然失忆。命名、状态文件、掉线处理、逐轮提示词见 `references/dsh-native.md`。Claude Code / Codex / OpenCode / TRAE / Antigravity 的子 agent 只能在自家模型里选档位，做不了跨厂商，也不能续聊——直接走第 2 条。
+2. **便携 API 引擎** `scripts/discuss.py`（只用 Python 标准库），任何能跑 shell 的宿主都能用。它每次调用都是无状态的 HTTP 请求，靠把上一轮全部发言写进 prompt 来「延续」，同样没有真记忆：
 
 ```sh
 python3 <skill>/scripts/discuss.py run "<问题或交付要求>" --mode artifact --quiet
@@ -123,6 +125,8 @@ python3 <skill>/scripts/discuss.py review --draft-file <交付物路径> --quiet
 命令：`show` / `models '<json>'` 或 `models -` / `rounds <N>` / `run "<问题>"`（`--mode`、`--rounds`、`--max-words`、`--out`、`--quiet`）/ `review`（`--draft-file`、`--question`、`--mode`、`--out`、`--quiet`）。
 
 拿到 `RESULT_FILE` 后**用文件读取工具读它**（别指望中文直接打到 GBK 控制台还能看清）。
+
+3. **`workflow` 单跑（可选降级）**：只在「一轮跑完、不续聊」或主 agent 回合数必须压到最低时用；prompt 里要回灌每位参与者自己的上一轮原话，并接受它没有真记忆。脚本见 `references/dsh-native.md` 的引擎 B。
 
 ## 结论格式
 
@@ -168,7 +172,8 @@ python3 <skill>/scripts/discuss.py review --draft-file <交付物路径> --quiet
 
 ## 注意
 
-- 成本：N 位 × (R 轮 + 1 次确认) = N·(R+1) 次调用，外加你的两次落笔（草稿、终稿）。开跑前把数字报给用户；`artifact` 模式下正文篇幅由你决定，不额外计次。
+- 成本：N 是参与者数量，R 是讨论轮数；N·(R+1) 是参与者的作答任务数（含 1 次最终确认），不是底层模型 API 请求数，也不是主 agent 的回合数。复用子 agent 不增加讨论轮数或作答任务数；相比 `workflow` 脚本协调，主 agent 需要逐轮收集回答、分发消息，通常增加协调步骤，但多份通知可能一起处理，额外回合数没有固定公式。参与者的会话上下文也会按轮累积。开跑前说明作答任务数和协调方式；草稿、终稿由主 agent 自己完成，长文档分批送审会额外增加确认任务。
 - 讨论是「先独立、后互评」；不要在第 1 轮把别人的答案漏给参与者。
+- **第 2 轮起不要重新开子 agent**：发给上一轮那批（DSH 用 `send_message`）。宿主没有续聊能力就走 API 引擎，别用「新 agent + 贴旧文本」假装有记忆。
 - 不要把用户的问题改窄了再分发；改写了就说明。
 - 装到别的宿主上按 `references/hosts.md` 注册 `/discuss`；没有原生 fan-out 就老实走 API 引擎，别调用不存在的工具。

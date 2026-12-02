@@ -4,14 +4,14 @@
 
 ## 一句话结论
 
-- **能不能让不同厂商的模型同台**：只有 DSH 的原生 `workflow` 能按子任务指定 `provider + model`；其他宿主的子 agent 只能选自家模型档位。**跨厂商圆桌一律走 `scripts/discuss.py`。**
+- **能不能让不同厂商的模型同台**：只有 DSH 的原生委派能按子任务指定 `provider + model`（`subagent` 的 `provider`/`model`，以及 `workflow` 里 `agent()` 的 `provider`/`model`）。其中只有 `subagent` 开的子 agent 能跨轮续聊复用（`send_message`），`workflow` 每次 `agent()` 都是新子 agent。其他宿主的子 agent 只能选自家模型档位。**跨厂商圆桌一律走 `scripts/discuss.py`。**
 - **参数怎么进来**：能替换占位符的宿主用 `$ARGUMENTS`；不替换的（TRAE、Antigravity 等）让 agent 取用户原句里 `/discuss` 之后的文本——`SKILL.md` 已写死这条兜底规则。
 
 ## 对照表
 
 | 宿主 | 技能目录 | 触发 `/discuss` | 参数 | 子 agent 能否换 provider | 规则文件 |
 |---|---|---|---|---|---|
-| DSH | `~/.agents/skills`、`~/.dsh/skills`、`<项目>/.dsh/skills` | 输入框输入 `/discuss`（技能即命令） | `/discuss` 之后原文 | **能**（`workflow` 的 `agent()` 带 `provider`/`model`） | —（技能本身） |
+| DSH | `~/.agents/skills`、`~/.dsh/skills`、`<项目>/.dsh/skills` | 输入框输入 `/discuss`（技能即命令） | `/discuss` 之后原文 | **能**（`subagent` 带 `provider`/`model`，且全程可用 `send_message` 续聊；`workflow` 的 `agent()` 也能指定但每次都是新子 agent） | —（技能本身） |
 | Claude Code | `~/.claude/skills`、`.claude/skills` | `/discuss`（技能已并入命令） | `$ARGUMENTS`、`$1` | 不能（只能 sonnet/opus/haiku/inherit） | `CLAUDE.md`、`.claude/rules/*.md` |
 | Codex CLI | `~/.agents/skills`、`.agents/skills` | `/skills` 或 `$discuss` | 跟在后面的文本 | 不能（`model_provider` 不覆盖父会话） | `AGENTS.md` |
 | OpenCode | `~/.config/opencode/skills`、`.opencode/skills` | `.opencode/commands/discuss.md` 里的 `/discuss` | `$ARGUMENTS` | 不能换 provider，但每个子 agent 可指定 `provider/model` 档位 | `AGENTS.md`、`instructions` |
@@ -24,7 +24,7 @@
 ## 安装步骤
 
 ### DSH
-把整个 `discuss/` 放进任一技能根目录。DSH 里优先走 `references/dsh-native.md` 的原生引擎；子 agent 能用哪些模型由 **Plugins → Subagent → Model selection** 决定。
+把整个 `discuss/` 放进任一技能根目录。DSH 里优先走 `references/dsh-native.md` 的「持久参与者」引擎（`subagent` 开人 + `send_message` 续聊，**不要用 `workflow` 跑多轮**）；子 agent 能用哪些模型由 **Plugins → Subagent → Model selection** 决定。
 
 ### Codex
 `~/.agents/skills` 就是 Codex 的技能根之一，本仓默认装在那里，**开箱即用**。用 `/skills` 找到它，或 `$discuss <参数>`。Codex 的自定义 prompt（`~/.codex/prompts`）官方已建议改用 skills，别再用。
