@@ -251,7 +251,22 @@ return { question, mode, draft, reviews: reviews.map((text, i) => ({ label: part
 
 ## 引擎 C：便携 API 引擎
 
-`scripts/discuss.py`：任何能跑 shell 的宿主都能用，每次调用都是无状态的 HTTP 请求——它靠把上一轮全部发言写进 prompt 来「延续」，同样没有真记忆。非 DSH 宿主、或要用配置里 API 直连的厂商时用它（命令见 SKILL.md）。DSH 能用原生路由就别用它。
+`scripts/discuss.py`：任何能跑 shell 的宿主都能用。HTTP 参与者每次调用都是无状态的 HTTP 请求，靠把上一轮全部发言写进 prompt 来「延续」；`kind: "cli"` 的参与者每轮起一次本地命令（`agy -p` / `claude -p`），用会话 id 续轮，同样没有真记忆。非 DSH 宿主、或要用配置里 API 直连的厂商时用它（命令见 SKILL.md）。DSH 能用原生路由就别用它。
+
+## CLI 参与者（引擎 A 里混跑）
+
+参战清单里出现 `config.providers.<id>.kind == "cli"` 的参与者（例如 `antigravity-cli`）时，它**不是 subagent**：DSH 子 agent 只能路由到本会话已授权的模型，硬开只会失败。做法：
+
+1. 第 1 轮：同一回合里，DSH 参与者照 A2 开 `subagent`；CLI 参与者用 shell 并行跑它的命令，例如
+   `agy -p "<该参与者的完整提示词>" --output-format json --model <model>`，
+   从 stdout 的 JSON 取 `response`（即配置里的 `responseField`），记下 `conversation_id`。
+2. 第 2…R 轮：`send_message` 仍发给同一批 subagent；CLI 侧带上 `--conversation <id>` 续轮，没有 id 就省略（当新会话）。
+3. 每轮把 CLI 输出按 A3 的 `### 名字（模型）` 格式并入 `prior`，和其他人一样对全体可见；自己那条不要再贴回去。
+4. 限时与失败：`agy` 默认无时限，建议 `--print-timeout 10m`；超时或非零退出按 A7 记该位本轮缺失，最多两次重试，不无限重发。
+5. 提示词里写明「只回答，不要读写文件、不要跑命令」——CLI agent 默认带工具，不约束就容易去改代码。
+6. Windows 上 `agy` 常不在当前 PATH（安装后才写进用户 PATH，老会话继承不到）：直接写绝对路径 `%LOCALAPPDATA%\agy\bin\agy.exe`，或让配置里的 `fallbackCommands` 兜底。
+
+**不要**用 `workflow` 的 `agent()` 跑 CLI 参与者：`agent()` 的 `provider`/`model` 只能指向宿主授权路由。
 
 ## 常见坑
 

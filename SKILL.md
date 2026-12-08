@@ -47,6 +47,34 @@ description: 多模型圆桌讨论。用户输入以 /discuss 开头（无参数
 - 可选 `maxWords`（text 每轮 300）、`maxWordsArtifact`（artifact 每轮 800）、`reviewDraftChars`（送审草稿的字数预算）、`artifactDir`（交付物目录）、`temperature`、`timeoutSeconds`。
 - 没有配置文件时不要自己编一份，按「未配置」的处理方式回话。
 
+### CLI 参与者（Antigravity `agy`、Claude Code `claude`、Codex 等）
+
+除了 `baseURL` 的 HTTP 端点，`providers` 里还能放 `"kind": "cli"` 的本地命令参与——用你**已登录的订阅/套餐**，不需要 API key。引擎按轮为每位参与者单独起进程，输出当发言：
+
+```json
+"antigravity-cli": {
+  "kind": "cli",
+  "displayName": "Antigravity CLI (agy)",
+  "command": "agy",
+  "fallbackCommands": ["%LOCALAPPDATA%/agy/bin/agy.exe"],
+  "args": ["-p", "{prompt}", "--output-format", "json", "--model", "{model}"],
+  "resumeArgs": ["--conversation", "{session}"],
+  "responseField": "response",
+  "sessionField": "conversation_id",
+  "statusField": "status",
+  "successValue": "SUCCESS",
+  "models": [
+    {"id": "gemini-4-hydrogen-medium", "name": "Gemini 4 Hydrogen (Medium)"}
+  ]
+}
+```
+
+- `command` 走 PATH；Windows 装完 `agy` 往往要新开终端才进 PATH，用 `fallbackCommands` 写绝对路径（支持 `%LOCALAPPDATA%`、`$HOME`、`~` 展开）。
+- `args` 里的 `{prompt}`、`{model}`、`{session}` 会被替换；`resumeArgs` 只在拿到会话 id 后才追加，用来续轮（`agy` 是 `--conversation`，`claude` 是 `--resume`）。不写 `resumeArgs` 就是每轮全新会话，靠 prompt 里的上一轮发言「延续」。
+- 想从 stdin 喂 prompt 就把 `{prompt}` 从 `args` 里去掉并设 `"promptVia": "stdin"`（长 prompt 更稳，不受 Windows 命令行长度限制）。
+- `responseField` 指向 JSON 里的回答字段（`agy` 的 `response`、`claude` 的 `result`）；不设则整段 stdout 当回答。`statusField` + `successValue` 用于识别 `status: ERROR` 之类的失败。
+- 权限：讨论只要纯文字回答，尽量别让它读文件或跑命令（`agy` 可用 `--mode` / `permissions.allow` 限制；`claude` 可用 `--allowedTools` 限制）。headless 未登录会直接报 `authentication required`，先用交互式跑一次完成登录。
+
 ## 产出形态
 
 | 形态 | 什么时候 | 单轮产出 | 最终交付 |
@@ -171,7 +199,8 @@ python3 <skill>/scripts/discuss.py model-remove "provider:model"
 选择顺序：DSH 原生（有 `subagent` + `send_message`）→ 便携 API 引擎（其余宿主）→ `workflow` 单跑（只在不能续聊又必须省回合时）。
 
 1. **DSH 原生（首选）**：`subagent` 给每位讨论者开一个**具名**子 agent（`name` + `provider`/`model`），整场讨论——第 1 轮开人、第 2…R 轮、确认轮——全部用 `send_message` 发给同一批人。只有这样模型才记得住自己前几轮的推理。**不要用 `workflow` 跑多轮**：它每次 `agent()` 都是全新子 agent，工具只回最终 JSON、没有句柄可续，第 2 轮起必然失忆。命名、状态文件、掉线处理、逐轮提示词见 `references/dsh-native.md`。Claude Code / Codex / OpenCode / TRAE / Antigravity 的子 agent 只能在自家模型里选档位，做不了跨厂商，也不能续聊——直接走第 2 条。
-2. **便携 API 引擎** `scripts/discuss.py`（只用 Python 标准库），任何能跑 shell 的宿主都能用。它每次调用都是无状态的 HTTP 请求，靠把上一轮全部发言写进 prompt 来「延续」，同样没有真记忆：
+   混合清单里有 `kind: "cli"` 的参与者（如 `antigravity-cli`）时**不要给它开子 agent**：按同一套逐轮提示词，用 shell 并行跑它的 `command`（`agy -p "<prompt>" --output-format json` 取 `response`；`--conversation <id>` 续轮），把输出当这位参与者的发言，其余人继续走 subagent。做法见 `references/dsh-native.md` 的「CLI 参与者」。
+2. **便携 API 引擎** `scripts/discuss.py`（只用 Python 标准库），任何能跑 shell 的宿主都能用。HTTP 参与者每次调用都是无状态请求，靠把上一轮全部发言写进 prompt 来「延续」；`kind: "cli"` 的参与者每轮起一次本地命令（`agy -p` / `claude -p`），并用会话 id（`resumeArgs`）续轮，同样没有真记忆：
 
 ```sh
 python3 <skill>/scripts/discuss.py run "<问题或交付要求>" --mode artifact --quiet

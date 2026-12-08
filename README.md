@@ -190,7 +190,7 @@ CLI 的名称解析来自 `config.providers`：provider 键是 ID，`displayName
 |---|---|---|
 | DSH 原生·持久子 agent | 宿主是 DSH：`subagent` 开人 + `send_message` 续聊，**全程复用同一批子 agent**，模型有真记忆 | 宿主已授权子 agent 模型路由，**不用 API key** |
 | DSH 原生·`workflow` 单跑（降级） | 只跑一轮 / 不打算续聊 / 主 agent 回合数必须压到最低 | 同上；但每轮都是新子 agent，**没有记忆**，只能回灌各自原话 |
-| `scripts/discuss.py` | 其余所有宿主，或想用宿主拿不到的外部模型 | 配置里每个 provider 的 `baseURL` + `apiKeyEnv` |
+| `scripts/discuss.py` | 其余所有宿主，或想用宿主拿不到的外部模型、或要把本地 agent CLI 拉进圆桌 | HTTP 参与者要每个 provider 的 `baseURL` + `apiKeyEnv`；CLI 参与者（`"kind": "cli"`，如 `agy` / `claude`）用已登录的订阅，不要 API key |
 
 API 引擎：
 
@@ -203,6 +203,25 @@ python3 scripts/discuss.py run "问题" --quiet                      # → <配�
 python3 scripts/discuss.py run "写份开发文档…" --mode artifact --quiet
 python3 scripts/discuss.py review --draft-file discuss-out/x.md --quiet   # → last-review.json
 ```
+
+`providers` 的条目默认是 OpenAI 兼容端点（`baseURL` + `apiKeyEnv`）；加 `"kind": "cli"` 就变成一个**本地 agent 命令参与者**——引擎每轮起一次进程、读 JSON 里的回答字段，用 `resumeArgs` 里的会话 id 续轮。Antigravity CLI 的现成写法：
+
+```json
+"antigravity-cli": {
+  "kind": "cli",
+  "command": "agy",
+  "fallbackCommands": ["%LOCALAPPDATA%/agy/bin/agy.exe"],
+  "args": ["-p", "{prompt}", "--output-format", "json", "--model", "{model}"],
+  "resumeArgs": ["--conversation", "{session}"],
+  "responseField": "response",
+  "sessionField": "conversation_id",
+  "statusField": "status",
+  "successValue": "SUCCESS",
+  "models": [{"id": "gemini-4-hydrogen-medium", "name": "Gemini 4 Hydrogen (Medium)"}]
+}
+```
+
+`claude` 同理：`args` 用 `["-p", "{prompt}", "--output-format", "json"]`、`resumeArgs` 用 `["--resume", "{session}"]`、`responseField` 取 `result`。注意 `claude` 若把 `ANTHROPIC_BASE_URL` 指向别家网关（如 MiniMax），进圆桌的就是那家的模型——先确认它到底是谁。
 
 配置默认 `~/.discuss/config.json`；查找顺序 `--config` > `$DISCUSS_CONFIG` > `./.discuss/config.json` > `~/.discuss/config.json`。
 

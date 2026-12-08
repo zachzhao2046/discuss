@@ -25,6 +25,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -142,6 +143,16 @@ def cmd_show(cfg, path):
         if not entry:
             print("  - %s / %s  [provider not in config.providers]" % (person["provider"], person["model"]))
             continue
+        if is_cli_provider(entry):
+            executable = resolve_cli(entry)
+            if executable:
+                print("  - %s / %s  [cli ok: %s]" % (person["provider"], person["model"], executable))
+            else:
+                print("  - %s / %s  [cli MISSING: %s]"
+                      % (person["provider"], person["model"], entry.get("command") or "?"))
+                print("      WARNING: set providers.%s.command to an absolute path or add fallbackCommands"
+                      % person["provider"])
+            continue
         base = entry.get("baseURL")
         print("  - %s / %s  [%s]" % (person["provider"], person["model"], credential_state(entry)))
         if not base:
@@ -158,7 +169,7 @@ def models_from_providers(cfg):
         ids = entry.get("models")
         if not isinstance(ids, list) or not ids:
             continue
-        if not entry.get("baseURL"):
+        if not entry.get("baseURL") and not is_cli_provider(entry):
             continue
         model_ids = [model for model, aliases in catalog_models(entry)]
         if model_ids:
@@ -202,7 +213,10 @@ def cmd_models(cfg, path, raw):
     for person in people:
         _, entry = provider_cfg(cfg, person["provider"])
         if not entry:
-            print("  WARNING: %s is not defined in config.providers (no baseURL/apiKey)" % person["provider"])
+            print("  WARNING: %s is not defined in config.providers (no baseURL/apiKey/kind)" % person["provider"])
+        elif is_cli_provider(entry):
+            if not resolve_cli(entry):
+                print("  WARNING: %s CLI not found (%s)" % (person["provider"], entry.get("command") or "?"))
         elif not entry.get("baseURL"):
             print("  WARNING: %s has no baseURL" % person["provider"])
 
@@ -347,6 +361,191 @@ def call_model(entry, model, prompt, temperature, timeout):
     return text.strip(), None
 
 
+# ---------------------------------------------------------------- CLI participants
+#
+# A provider entry with kind="cli" is a local agent command (agy, claude, codex ...)
+# instead of an HTTP chat endpoint. The engine runs it once per participant per round
+# and reads the answer from JSON stdout or, failing that, from the raw stdout text.
+#
+#   "antigravity-cli": {
+#     "kind": "cli",
+#     "command": "agy",
+#     "fallbackCommands": ["%LOCALAPPDATA%/agy/bin/agy.exe"],
+#     "args": ["-p", "{prompt}", "--output-format", "json", "--model", "{model}"],
+#     "resumeArgs": ["--conversation", "{session}"],
+#     "responseField": "response",
+#     "sessionField": "conversation_id",
+#     "statusField": "status",
+#     "successValue": "SUCCESS"
+#   }
+
+CLI_KIND_ALIASES = {"cli", "command", "local", "local-cli"}
+
+
+def is_cli_provider(entry):
+    if not isinstance(entry, dict):
+        return False
+    kind = str(entry.get("kind") or "http").strip().lower()
+    return kind in CLI_KIND_ALIASES
+
+
+def expand_value(value):
+    """Expand ~, $VAR / ${VAR} and %VAR% so Windows install paths work from config."""
+    return os.path.expanduser(os.path.expandvars(str(value)))
+
+
+def resolve_cli(entry):
+    """Return the executable path, or None. Absolute paths win, then PATH lookups."""
+    names = []
+    command = entry.get("command")
+    if isinstance(command, str) and command.strip():
+        names.append(command)
+    fallbacks = entry.get("fallbackCommands") or []
+    if isinstance(fallbacks, str):
+        fallbacks = [fallbacks]
+    names.extend([item for item in fallbacks if isinstance(item, str) and item.strip()])
+    for name in names:
+        candidate = expand_value(name)
+        if os.path.dirname(candidate):
+            candidate = os.path.normpath(candidate)
+            if os.path.isfile(candidate):
+                return candidate
+        else:
+            found = shutil.which(candidate)
+            if found:
+                return found
+    return None
+
+
+def _fill_placeholders(template, model, session, prompt):
+    text = str(template)
+    return (text.replace("{prompt}", prompt)
+                .replace("{model}", str(model))
+                .replace("{session}", session or ""))
+
+
+def build_cli_argv(entry, executable, model, session, prompt, stdin_prompt):
+    argv = [executable]
+    fill = "" if stdin_prompt else prompt
+    for item in entry.get("args") or []:
+        filled = _fill_placeholders(item, model, session, fill)
+        if stdin_prompt and not str(filled).strip():
+            continue
+        argv.append(filled)
+    if session:
+        for item in entry.get("resumeArgs") or []:
+            argv.append(_fill_placeholders(item, model, session, prompt))
+    return argv
+
+
+def get_field(data, dotted):
+    current = data
+    for part in str(dotted).split("."):
+        if not isinstance(current, dict) or part not in current:
+            return None
+        current = current[part]
+    return current
+
+
+def parse_cli_response(entry, stdout):
+    """-> (text, data, error). Falls back to raw stdout when no responseField is set."""
+    body = (stdout or "").strip()
+    if not body:
+        return None, None, "CLI printed nothing to stdout"
+    field = entry.get("responseField")
+    if not field:
+        return body, None, None
+    data = None
+    try:
+        data = json.loads(body)
+    except ValueError:
+        for line in reversed(body.splitlines()):
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                data = json.loads(line)
+                break
+            except ValueError:
+                continue
+    if not isinstance(data, dict):
+        return None, None, "CLI output is not a JSON object: " + body[-200:]
+    status_field = entry.get("statusField")
+    success_value = entry.get("successValue")
+    if status_field and success_value is not None:
+        actual = get_field(data, status_field)
+        if str(actual) != str(success_value):
+            detail = get_field(data, entry.get("errorField") or "error") or "no error text"
+            return None, data, "CLI reported %s=%s (%s)" % (status_field, actual, detail)
+    text = get_field(data, field)
+    if text is None:
+        return None, data, "CLI JSON has no %r field: %s" % (field, body[-200:])
+    return str(text).strip(), data, None
+
+
+def call_cli(entry, model, prompt, timeout, sessions, session_key, provider_id):
+    executable = resolve_cli(entry)
+    if not executable:
+        return None, ("CLI for provider %r not found; set providers.%s.command to an absolute path "
+                      "or add fallbackCommands" % (provider_id, provider_id))
+    session = sessions.get(session_key)
+    stdin_prompt = str(entry.get("promptVia") or "argv").lower() == "stdin"
+    argv = build_cli_argv(entry, executable, model, session, prompt, stdin_prompt)
+    if os.name == "nt" and executable.lower().endswith((".cmd", ".bat")):
+        argv = ["cmd", "/c"] + argv
+    extra_env = entry.get("env")
+    env = None
+    if isinstance(extra_env, dict) and extra_env:
+        env = dict(os.environ)
+        env.update({str(k): expand_value(v) for k, v in extra_env.items()})
+    cwd = expand_value(entry["cwd"]) if entry.get("cwd") else None
+    try:
+        proc = subprocess.run(argv, input=prompt if stdin_prompt else None,
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=timeout, cwd=cwd, env=env)
+    except subprocess.TimeoutExpired:
+        return None, "CLI timed out after %ss" % timeout
+    except FileNotFoundError:
+        return None, "cannot run CLI: %s not found" % executable
+    except OSError as exc:
+        return None, "cannot run CLI (%s): %s" % (executable, exc)
+    if proc.returncode:
+        detail = (proc.stderr or "").strip() or (proc.stdout or "").strip()
+        return None, "CLI exited %d: %s" % (proc.returncode, (detail or "no output")[-300:])
+    text, data, error = parse_cli_response(entry, proc.stdout)
+    if error:
+        return None, error
+    session_field = entry.get("sessionField")
+    if session_field and isinstance(data, dict):
+        new_session = get_field(data, session_field)
+        if isinstance(new_session, str) and new_session.strip():
+            sessions[session_key] = new_session.strip()
+    return text, None
+
+
+def call_participant(entry, person, prompt, temperature, timeout, sessions):
+    if is_cli_provider(entry):
+        key = person["provider"] + "::" + person["model"]
+        return call_cli(entry, person["model"], prompt, timeout, sessions, key, person["provider"])
+    return call_model(entry, person["model"], prompt, temperature, timeout)
+
+
+def provider_diagnostics(cfg, people):
+    """Return (providers missing baseURL, CLI providers whose command cannot be resolved)."""
+    missing, cli_missing = [], []
+    for person in people:
+        provider_id, entry = provider_cfg(cfg, person["provider"])
+        if is_cli_provider(entry):
+            if not resolve_cli(entry):
+                label = provider_id or person["provider"]
+                if label not in [item[0] for item in cli_missing]:
+                    cli_missing.append((label, str(entry.get("command") or "?")))
+        elif not entry.get("baseURL"):
+            if person["provider"] not in missing:
+                missing.append(person["provider"])
+    return sorted(missing), cli_missing
+
+
 def clip(text, limit):
     """Keep the review payload inside a context budget but say so explicitly."""
     if not limit or len(text) <= limit:
@@ -466,13 +665,18 @@ def cmd_run(cfg, path, question, as_json, rounds_override, out_path, quiet, mode
     temperature = float(cfg.get("temperature", DEFAULT_TEMPERATURE))
     timeout = float(cfg.get("timeoutSeconds", DEFAULT_TIMEOUT))
 
-    missing = sorted({p["provider"] for p in people if not provider_cfg(cfg, p["provider"])[1].get("baseURL")})
+    missing, cli_missing = provider_diagnostics(cfg, people)
     if missing:
         die("these providers have no baseURL in config.providers: " + ", ".join(missing))
+    if cli_missing:
+        die("these CLI participants cannot be found: "
+            + ", ".join("%s (command %s)" % item for item in cli_missing)
+            + "\nFix providers.<name>.command or add fallbackCommands with an absolute path.")
 
     info("discuss: %d participants x %d rounds = %d calls (mode=%s, <=%d words each)"
          % (len(people), rounds, len(people) * rounds, mode, max_words))
 
+    sessions = {}
     history = []
     for round_index in range(1, rounds + 1):
         prior = render_block(history[-1]["answers"]) if history else ""
@@ -481,7 +685,7 @@ def cmd_run(cfg, path, question, as_json, rounds_override, out_path, quiet, mode
         def work(index):
             person = people[index]
             _, entry = provider_cfg(cfg, person["provider"])
-            text, error = call_model(entry, person["model"], prompts[index], temperature, timeout)
+            text, error = call_participant(entry, person, prompts[index], temperature, timeout, sessions)
             return {
                 "label": person["label"],
                 "provider": person["provider"],
@@ -576,18 +780,22 @@ def cmd_review(cfg, path, draft, question, as_json, out_path, quiet, mode, draft
     temperature = float(cfg.get("temperature", DEFAULT_TEMPERATURE))
     timeout = float(cfg.get("timeoutSeconds", DEFAULT_TIMEOUT))
 
-    missing = sorted({p["provider"] for p in people if not provider_cfg(cfg, p["provider"])[1].get("baseURL")})
+    missing, cli_missing = provider_diagnostics(cfg, people)
     if missing:
         die("these providers have no baseURL in config.providers: " + ", ".join(missing))
+    if cli_missing:
+        die("these CLI participants cannot be found: "
+            + ", ".join("%s (command %s)" % item for item in cli_missing))
 
     info("review: %d participants confirm the draft in parallel (mode=%s)" % (len(people), mode))
+
+    sessions = {}
 
     def work(index):
         person = people[index]
         _, entry = provider_cfg(cfg, person["provider"])
-        text, error = call_model(entry, person["model"],
-                                 build_review_prompt(person, question, draft_for_review, mode),
-                                 temperature, timeout)
+        text, error = call_participant(entry, person, build_review_prompt(person, question, draft_for_review, mode),
+                                       temperature, timeout, sessions)
         verdict = parse_verdict(text)
         return {
             "label": person["label"],
@@ -806,7 +1014,8 @@ def config_view(cfg, path, host_catalog=None):
     options = []
     available = set()
     for provider, entry in providers.items():
-        if not isinstance(entry, dict) or (host_catalog is None and not entry.get("baseURL")):
+        if not isinstance(entry, dict) or (
+                host_catalog is None and not (entry.get("baseURL") or is_cli_provider(entry))):
             continue
         for model, aliases in catalog_models(entry):
             route = (provider, model)
@@ -905,6 +1114,22 @@ def cmd_config(cfg, path, raw=None, expected=None, catalog_file=None):
 
 # ---------------------------------------------------------------- CLI
 
+def write_stdout(text):
+    """Console encodings differ (GBK on zh-CN Windows); never crash on unprintable chars."""
+    stream = sys.stdout
+    try:
+        stream.write(text)
+    except UnicodeEncodeError:
+        encoding = getattr(stream, "encoding", None) or "utf-8"
+        payload = text.encode(encoding, "replace")
+        buffer = getattr(stream, "buffer", None)
+        if buffer is not None:
+            buffer.write(payload)
+        else:
+            stream.write(payload.decode(encoding, "replace"))
+    stream.flush()
+
+
 def cmd_help():
     """Read the installed README, independent of cwd and discussion configuration."""
     path = Path(__file__).resolve().parent.parent / "README.md"
@@ -912,7 +1137,7 @@ def cmd_help():
         text = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError) as exc:
         die("cannot read skill README: %s" % exc)
-    sys.stdout.write(text)
+    write_stdout(text)
 
 
 def main(argv=None):

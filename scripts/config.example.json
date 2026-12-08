@@ -28,12 +28,28 @@
       "baseURL": "https://<xiaomi-endpoint>/v1",
       "apiKeyEnv": "XIAOMI_TOKEN_PLAN_CN_API_KEY",
       "models": ["mimo-v2.6-pro"]
+    },
+    "Antigravity CLI (agy)": {
+      "kind": "cli",
+      "command": "agy",
+      "fallbackCommands": ["%LOCALAPPDATA%/agy/bin/agy.exe"],
+      "args": ["-p", "{prompt}", "--output-format", "json", "--model", "{model}"],
+      "resumeArgs": ["--conversation", "{session}"],
+      "responseField": "response",
+      "sessionField": "conversation_id",
+      "statusField": "status",
+      "successValue": "SUCCESS",
+      "models": [
+        {"id": "gemini-4-hydrogen-medium", "name": "Gemini 4 Hydrogen (Medium)"},
+        {"id": "gemini-4-hydrogen-high", "name": "Gemini 4 Hydrogen (High)"}
+      ]
     }
   },
   "models": {
     "Volcano Engine (Agent Plan)": ["deepseek-v4.1-flash-economy", "kimi-k3.1-pro"],
     "MiniMax": ["MiniMax-M3.1-Flash"],
     "OpenAI": ["gpt-6.1-sol"],
-    "Xiaomi (Token Plan)": ["mimo-v2.6-pro"]
+    "Xiaomi (Token Plan)": ["mimo-v2.6-pro"],
+    "Antigravity CLI (agy)": ["gemini-4-hydrogen-medium"]
   }
 }
