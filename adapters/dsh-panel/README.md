@@ -1,5 +1,8 @@
 # dsh-discuss
 
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
+[![Commercial license](https://img.shields.io/badge/commercial-license%20required-green.svg)](COMMERCIAL.md)
+
 A DSH bundle (`dsh-discuss`) that ships **inside the discuss skill**, at `<skill>/adapters/dsh-panel`.
 It adds a sidebar entry and one settings page for the skill's round table, so the
 participants and rounds are configured from the GUI instead of by hand-editing JSON.
