@@ -11,10 +11,15 @@ window.__ModuleLoader__.load({
     const PANEL_ID = 'discuss-panel'
     /** Host-owned allowlist of routes subagents may be given. */
     const SUBAGENT_NS = 'subagent-model-selection-settings'
+    /** The package name the Plugins page compares against when drawing row actions. */
+    const PACKAGE_NAME = 'dsh-discuss-panel'
+    /** Shown on this bundle's page; keep in step with package.json. */
+    const VERSION = '0.1.0'
 
     const DICTS = {
       zh: {
         panel: '讨论组',
+        openPanel: '打开讨论组',
         title: '多模型圆桌讨论',
         subtitle: '设置讨论轮数、产出模式与参战模型。保存会同时更新子智能体授权和 ~/.discuss/config.json，下一次 /discuss 直接生效。',
         basics: '讨论设置',
@@ -54,6 +59,7 @@ window.__ModuleLoader__.load({
       },
       en: {
         panel: 'Round table',
+        openPanel: 'Open round table',
         title: 'Multi-model round table',
         subtitle: 'Set rounds, output mode, and participants. Saving updates the subagent authorization and ~/.discuss/config.json, so the next /discuss run already uses them.',
         basics: 'Discussion',
@@ -263,8 +269,34 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function useFormSnapshot(form) {
-      const [snapshot, setSnapshot] = useState(() => form.getSnapshot())
+    /** Matches the Plugins page's own row actions while it shows this bundle. */
+    const ACTION_STYLE = {
+      padding: '6px 14px',
+      borderRadius: 8,
+      cursor: 'pointer',
+      font: 'inherit',
+      border: '1px solid var(--dsw-alias-border-l2)',
+      background: 'transparent',
+      color: 'inherit',
+    }
+
+    /** "Open round table" on this bundle's page in Plugins. */
+    function OpenPanelAction({ subject, packageName, onOpen, t }) {
+      if (subject === null || typeof subject !== 'object') return null
+      if (subject.kind !== 'bundle' && subject.kind !== 'row') return null
+      if (subject.pkg === null || typeof subject.pkg !== 'object' || subject.pkg.name !== packageName) return null
+      if (subject.kind === 'row' && (subject.row === null || subject.row.moduleName !== packageName)) return null
+      return h('button', { type: 'button', style: ACTION_STYLE, onClick: onOpen }, t('openPanel'))
+    }
+
+    /** The version this bundle reports on its own page. */
+    function VersionBadge({ subject }) {
+      if (subject === null || typeof subject !== 'object') return null
+      if (subject.pkg === null || typeof subject.pkg !== 'object' || subject.pkg.name !== PACKAGE_NAME) return null
+      return h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, 'v' + VERSION)
+    }
+
+    function useFormSnapshot(form) {      const [snapshot, setSnapshot] = useState(() => form.getSnapshot())
       useEffect(() => {
         setSnapshot(form.getSnapshot())
         return form.subscribe(() => { setSnapshot(form.getSnapshot()) })
@@ -553,6 +585,26 @@ window.__ModuleLoader__.load({
             locale: NS,
             label: () => ctx.locale.bind(NS)('panel'),
           }, DiscussIcon))
+          // This bundle's own page in Plugins: a shortcut to the panel, and the
+          // version it implements. The registry-driven "update to X" button is
+          // absent on purpose: this package is a local link, not a published one.
+          yield ctx.slots.inject('plugins.detail.actions', () => ctx.slots.register({
+            name: 'plugins.detail.actions',
+            id: 'discuss-panel-open',
+            order: 20,
+            locale: NS,
+            inject: () => ({
+              packageName: PACKAGE_NAME,
+              onOpen: () => { ctx.layout.selectPanel(PANEL_ID) },
+            }),
+          }, OpenPanelAction))
+          yield ctx.slots.inject('plugins.detail.badge', () => ctx.slots.register({
+            name: 'plugins.detail.badge',
+            id: 'discuss-panel-version',
+            order: 20,
+            locale: NS,
+            inject: () => ({ packageName: PACKAGE_NAME }),
+          }, VersionBadge))
         })
       },
     }

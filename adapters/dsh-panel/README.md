@@ -13,6 +13,7 @@ so installing the plugin also installs the skill — one checkout, one upgrade p
 ## What it does
 
 - **Left sidebar entry** — a "Round table" row beside the other plugin panels. Clicking it opens a full page in the main column, exactly like Plugins or Automation tasks.
+- **Entry on its own plugin page** — alongside the shipped plugins, this bundle's page in **Plugins** carries an **Open round table** action and its version, so the panel is one click away from where users install it.
 - **Discussion settings** — rounds (1–8) and output mode (`auto` / `text` / `artifact`). The discussion topic itself is given in the conversation through the skill, so there is no target field.
 - **Model list** — every provider and model the running host registers, grouped by provider, with search. The list comes from the same live catalogue the Subagent settings page uses.
 - **One save, everything applied** — pressing **Save** writes three things together:
@@ -47,4 +48,5 @@ Host half stays inert and the page reports that the settings namespace is unavai
 
 - The mirror writes `rounds`, `mode`, and `models`; other discussion fields are preserved from the existing file rather than surfaced in the UI.
 - Providers that fail to load are reported and omitted; the rest of the catalogue still renders.
+- **No "update to X" button**: the Plugins page derives that button from the npm registry, and this bundle is installed as a local directory link. Publishing the package (under this name, which is currently unclaimed on npm) makes the button appear automatically once a newer version is out.
 - Verified against the packaged Windows Desktop build.
