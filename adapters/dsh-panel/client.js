@@ -1,0 +1,560 @@
+window.__ModuleLoader__.load({
+  id: 'dsh-discuss-panel',
+  factory(require) {
+    const React = require('react')
+    const { useCallback, useEffect, useMemo, useRef, useState } = React
+    const h = React.createElement
+
+    /** Dictionary namespace owned by this plugin. */
+    const NS = 'discussPanel'
+    /** The id shared by the sidebar entry, the main panel, and the Host settings row. */
+    const PANEL_ID = 'discuss-panel'
+    /** Host-owned allowlist of routes subagents may be given. */
+    const SUBAGENT_NS = 'subagent-model-selection-settings'
+
+    const DICTS = {
+      zh: {
+        panel: '讨论组',
+        title: '多模型圆桌讨论',
+        subtitle: '设置讨论轮数、产出模式与参战模型。保存会同时更新子智能体授权和 ~/.discuss/config.json，下一次 /discuss 直接生效。',
+        basics: '讨论设置',
+        rounds: '讨论轮数',
+        roundsHint: '1-8，默认 3',
+        mode: '产出模式',
+        modeAuto: '自动',
+        modeText: '结论',
+        modeArtifact: '交付物',
+        models: '参战模型',
+        modelsHint: '列出当前宿主注册的全部 provider 与模型；勾选即授权给子智能体，并写入讨论配置。',
+        search: '搜索 provider 或模型',
+        loading: '正在读取模型目录…',
+        loadFailed: '模型目录读取失败',
+        retry: '重试',
+        partial: '部分 provider 读取失败，列表可能不完整',
+        empty: '没有匹配的模型',
+        authorizedBadge: '已授权',
+        selectedCount: (n) => `已选 ${n} 个模型`,
+        providerCount: (n) => `${n} 个 provider`,
+        save: '保存',
+        saving: '保存中…',
+        saved: '已保存：${n} 个模型，讨论配置已同步',
+        saveFailed: '保存失败，宿主拒绝了这次写入',
+        conflict: '宿主配置已变化，已重新读取，请再保存一次',
+        copyConfig: '复制讨论配置',
+        copied: '已复制到剪贴板',
+        copyFailed: '复制失败，请手动选择文本',
+        loadingSettings: '正在读取宿主配置…',
+        nextSteps: '保存后立即生效',
+        step1: '1. 参战模型与子智能体授权同步写入，无需再执行 /discuss models。',
+        step2: '2. 轮数、产出模式与参战模型写入 ~/.discuss/config.json，下一场讨论直接按它跑。',
+        step3: '3. 已存在的 providers、artifactDir 等字段会原样保留。',
+        dirty: '有未保存的改动',
+        upToDate: '与宿主配置一致',
+        unavailablePanel: '宿主未提供本插件的设置命名空间，插件无法读写讨论配置。',
+      },
+      en: {
+        panel: 'Round table',
+        title: 'Multi-model round table',
+        subtitle: 'Set rounds, output mode, and participants. Saving updates the subagent authorization and ~/.discuss/config.json, so the next /discuss run already uses them.',
+        basics: 'Discussion',
+        rounds: 'Rounds',
+        roundsHint: '1-8, default 3',
+        mode: 'Output',
+        modeAuto: 'Auto',
+        modeText: 'Conclusion',
+        modeArtifact: 'Deliverable',
+        models: 'Participants',
+        modelsHint: 'Every provider and model registered in this host; checking one authorizes it for subagents and writes it to the discussion configuration.',
+        search: 'Search providers or models',
+        loading: 'Reading the model catalog…',
+        loadFailed: 'The model catalog could not be read',
+        retry: 'Retry',
+        partial: 'Some providers failed to load; the list may be incomplete',
+        empty: 'No matching model',
+        authorizedBadge: 'Authorized',
+        selectedCount: (n) => `${n} selected`,
+        providerCount: (n) => `${n} provider(s)`,
+        save: 'Save',
+        saving: 'Saving…',
+        saved: 'Saved: ${n} model(s); the discussion configuration was synced',
+        saveFailed: 'Save failed; the host rejected the write',
+        conflict: 'The host configuration changed; reloaded, please save again',
+        copyConfig: 'Copy discussion config',
+        copied: 'Copied to the clipboard',
+        copyFailed: 'Copy failed; select the text manually',
+        loadingSettings: 'Reading the host configuration…',
+        nextSteps: 'Effective immediately',
+        step1: '1. Participants and the subagent authorization are written together; no /discuss models needed.',
+        step2: '2. Rounds, output mode, and participants go to ~/.discuss/config.json for the next discussion.',
+        step3: '3. Existing fields such as providers and artifactDir are preserved.',
+        dirty: 'Unsaved changes',
+        upToDate: 'In sync with the host',
+        unavailablePanel: 'The host does not serve this plugin\'s settings namespace, so the page cannot read or write the discussion configuration.',
+      },
+    }
+
+    const S = {
+      page: {
+        display: 'flex',
+        flexDirection: 'column',
+        width: '100%',
+        height: '100%',
+        minHeight: 0,
+        overflow: 'auto',
+        color: 'var(--dsw-alias-label-primary)',
+        background: 'var(--dsw-alias-bg-base)',
+        fontSize: 14,
+        lineHeight: 1.6,
+      },
+      content: { width: '100%', maxWidth: 920, margin: '0 auto', padding: '28px clamp(20px, 4vw, 48px) 56px' },
+      h1: { margin: '0 0 6px', fontSize: 20, lineHeight: 1.4, fontWeight: 600 },
+      subtitle: { margin: '0 0 24px', color: 'var(--dsw-alias-label-secondary)' },
+      card: {
+        border: '1px solid var(--dsw-alias-border-l2)',
+        borderRadius: 12,
+        background: 'var(--dsw-alias-bg-layer-1)',
+        padding: '16px 18px',
+        marginBottom: 16,
+      },
+      cardTitle: { margin: '0 0 4px', fontSize: 15, fontWeight: 600 },
+      cardHint: { margin: '0 0 14px', color: 'var(--dsw-alias-label-tertiary)', fontSize: 13 },
+      field: { marginBottom: 14 },
+      label: { display: 'block', marginBottom: 6, fontWeight: 500 },
+      hint: { color: 'var(--dsw-alias-label-tertiary)', fontSize: 12, marginLeft: 8 },
+      input: {
+        width: '100%',
+        boxSizing: 'border-box',
+        padding: '8px 10px',
+        borderRadius: 8,
+        border: '1px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-base)',
+        color: 'inherit',
+        font: 'inherit',
+      },
+      textarea: {
+        width: '100%',
+        boxSizing: 'border-box',
+        minHeight: 76,
+        resize: 'vertical',
+        padding: '8px 10px',
+        borderRadius: 8,
+        border: '1px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-base)',
+        color: 'inherit',
+        font: 'inherit',
+      },
+      row: { display: 'flex', gap: 12, flexWrap: 'wrap' },
+      col: { flex: '1 1 200px', minWidth: 180 },
+      segment: {
+        display: 'inline-flex',
+        border: '1px solid var(--dsw-alias-border-l2)',
+        borderRadius: 8,
+        overflow: 'hidden',
+      },
+      segmentItem: (active) => ({
+        padding: '6px 14px',
+        cursor: 'pointer',
+        border: 'none',
+        background: active ? 'var(--dsw-alias-card-fill-hover)' : 'transparent',
+        color: 'inherit',
+        font: 'inherit',
+      }),
+      group: { borderTop: '1px solid var(--dsw-alias-border-l1)', padding: '10px 0 4px' },
+      groupHead: { display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6 },
+      groupName: { fontWeight: 600 },
+      groupId: { color: 'var(--dsw-alias-label-tertiary)', fontSize: 12 },
+      model: { display: 'flex', alignItems: 'center', gap: 8, padding: '3px 0 3px 4px' },
+      modelName: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+      modelId: { color: 'var(--dsw-alias-label-tertiary)', fontSize: 12 },
+      badge: {
+        flex: '0 0 auto',
+        fontSize: 11,
+        padding: '1px 6px',
+        borderRadius: 999,
+        border: '1px solid var(--dsw-alias-border-l3)',
+        color: 'var(--dsw-alias-label-secondary)',
+      },
+      footer: {
+        position: 'sticky',
+        bottom: 0,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+        flexWrap: 'wrap',
+        marginTop: 8,
+        padding: '12px 0 0',
+        background: 'var(--dsw-alias-bg-base)',
+      },
+      status: { color: 'var(--dsw-alias-label-secondary)', fontSize: 13 },
+      statusError: { color: 'var(--dsw-alias-state-error-primary)', fontSize: 13 },
+      buttons: { display: 'flex', gap: 8, alignItems: 'center' },
+      button: (primary) => ({
+        padding: '7px 14px',
+        borderRadius: 8,
+        cursor: 'pointer',
+        font: 'inherit',
+        border: primary ? 'none' : '1px solid var(--dsw-alias-border-l2)',
+        background: primary ? 'var(--dsw-alias-state-business-primary)' : 'transparent',
+        color: primary ? 'var(--dsw-alias-label-primary-foreground)' : 'inherit',
+      }),
+      notice: {
+        marginTop: 12,
+        padding: '10px 12px',
+        borderRadius: 8,
+        border: '1px solid var(--dsw-alias-border-l1)',
+        background: 'var(--dsw-alias-card-fill)',
+        color: 'var(--dsw-alias-label-secondary)',
+        fontSize: 13,
+      },
+    }
+
+    /** One row per sidebar/menu entry; the sidebar supplies the requested edge. */
+    function DiscussIcon({ size }) {
+      const edge = typeof size === 'number' ? size : 16
+      return h(
+        'svg',
+        { width: edge, height: edge, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
+        h('circle', { cx: 8, cy: 3.4, r: 1.7, stroke: 'currentColor', strokeWidth: 1.3 }),
+        h('circle', { cx: 3.2, cy: 9.6, r: 1.7, stroke: 'currentColor', strokeWidth: 1.3 }),
+        h('circle', { cx: 12.8, cy: 9.6, r: 1.7, stroke: 'currentColor', strokeWidth: 1.3 }),
+        h('path', { d: 'M7 4.9 4.2 8.1M9 4.9l2.8 3.2M4.9 10.6h6.2', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round' }),
+      )
+    }
+
+    function routeKey(route) {
+      return route.provider + '\u0000' + route.model
+    }
+
+    function splitRoute(key) {
+      const index = key.indexOf('\u0000')
+      return { provider: key.slice(0, index), model: key.slice(index + 1) }
+    }
+
+    function routesOf(value) {
+      return Array.isArray(value) ? value.filter(route => route !== null && typeof route === 'object') : []
+    }
+
+    function format(template, count) {
+      return typeof template === 'function' ? template(count) : String(template).replace('${n}', String(count))
+    }
+
+    async function copyText(text) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text)
+          return true
+        }
+      } catch (_error) {
+        /* fall through to the legacy path */
+      }
+      try {
+        const area = document.createElement('textarea')
+        area.value = text
+        area.style.position = 'fixed'
+        area.style.opacity = '0'
+        document.body.appendChild(area)
+        area.select()
+        const ok = document.execCommand('copy')
+        document.body.removeChild(area)
+        return ok
+      } catch (_error) {
+        return false
+      }
+    }
+
+    function useFormSnapshot(form) {
+      const [snapshot, setSnapshot] = useState(() => form.getSnapshot())
+      useEffect(() => {
+        setSnapshot(form.getSnapshot())
+        return form.subscribe(() => { setSnapshot(form.getSnapshot()) })
+      }, [form])
+      return snapshot
+    }
+
+    function DiscussPage({ t, form, subagentForm, loadCatalog }) {
+      const snapshot = useFormSnapshot(form)
+      const subSnapshot = useFormSnapshot(subagentForm)
+
+      const ready = snapshot.status === 'ready'
+      const writable = ready && subSnapshot.status === 'ready'
+
+      const [draft, setDraft] = useState(null)
+      useEffect(() => {
+        if (!ready) return
+        setDraft((previous) => {
+          if (previous !== null) return previous
+          const value = snapshot.value || {}
+          return {
+            rounds: Number.isInteger(value.rounds) ? value.rounds : 3,
+            mode: value.mode === 'text' || value.mode === 'artifact' ? value.mode : 'auto',
+            models: new Set(routesOf(value.models).map(routeKey)),
+          }
+        })
+      }, [ready, snapshot.value])
+
+      const current = useMemo(() => {
+        const value = snapshot.value || {}
+        return {
+          rounds: Number.isInteger(value.rounds) ? value.rounds : 3,
+          mode: value.mode === 'text' || value.mode === 'artifact' ? value.mode : 'auto',
+          models: new Set(routesOf(value.models).map(routeKey)),
+        }
+      }, [snapshot.value])
+
+      const dirty = draft !== null && (() => {
+        if (draft.rounds !== current.rounds) return true
+        if (draft.mode !== current.mode) return true
+        if (draft.models.size !== current.models.size) return true
+        for (const key of draft.models) if (!current.models.has(key)) return true
+        return false
+      })()
+
+      const selection = draft === null ? current.models : draft.models
+
+      const [catalog, setCatalog] = useState({ status: 'loading', groups: [], failures: 0 })
+      const generation = useRef(0)
+      const load = useCallback(async () => {
+        const ticket = ++generation.current
+        setCatalog((previous) => ({ ...previous, status: 'loading' }))
+        let next
+        try {
+          const result = await loadCatalog()
+          if (ticket !== generation.current) return
+          next = result && result.ok
+            ? { status: 'ready', groups: result.value.groups || [], failures: (result.value.failures || []).length }
+            : { status: 'error', groups: [], failures: 0 }
+        } catch (_error) {
+          if (ticket !== generation.current) return
+          next = { status: 'error', groups: [], failures: 0 }
+        }
+        setCatalog(next)
+      }, [loadCatalog])
+      useEffect(() => { void load() }, [load])
+
+      const [query, setQuery] = useState('')
+      const [saving, setSaving] = useState(false)
+      const [feedback, setFeedback] = useState(null)
+      const [copyState, setCopyState] = useState(null)
+
+      const update = useCallback((patch) => {
+        setDraft((previous) => (previous === null ? previous : { ...previous, ...patch }))
+        setFeedback(null)
+      }, [])
+
+      const toggle = useCallback((provider, model) => {
+        const key = routeKey({ provider, model })
+        setDraft((previous) => {
+          if (previous === null) return previous
+          const models = new Set(previous.models)
+          if (models.has(key)) models.delete(key)
+          else models.add(key)
+          return { ...previous, models }
+        })
+        setFeedback(null)
+      }, [])
+
+      const onSave = useCallback(async () => {
+        if (!writable || draft === null || saving) return
+        setSaving(true)
+        setFeedback(null)
+        const routes = [...draft.models].map(splitRoute)
+        const authorized = await subagentForm.mutate([
+          { op: 'set', path: ['allowedModels'], value: routes },
+          { op: 'set', path: ['enabled'], value: routes.length > 0 },
+        ], subSnapshot.revision)
+        const stored = await form.mutate([
+          { op: 'set', path: ['rounds'], value: draft.rounds },
+          { op: 'set', path: ['mode'], value: draft.mode },
+          { op: 'set', path: ['models'], value: routes },
+        ], snapshot.revision)
+        setSaving(false)
+        if (!authorized || !stored) {
+          setFeedback({
+            kind: 'error',
+            text: (snapshot.revision !== form.getSnapshot().revision || subSnapshot.revision !== subagentForm.getSnapshot().revision)
+              ? t('conflict')
+              : t('saveFailed'),
+          })
+          return
+        }
+        setDraft(null)
+        setFeedback({ kind: 'ok', text: format(t('saved'), routes.length) })
+      }, [draft, form, saving, snapshot.revision, subSnapshot.revision, subagentForm, t, writable])
+
+      const configJson = useMemo(() => {
+        const models = {}
+        for (const key of selection) {
+          const route = splitRoute(key)
+          if (models[route.provider] === undefined) models[route.provider] = []
+          models[route.provider].push(route.model)
+        }
+        const value = draft === null ? current : draft
+        return JSON.stringify({ rounds: value.rounds, mode: value.mode, models }, null, 2)
+      }, [current, draft, selection])
+
+      const onCopy = useCallback(async () => {
+        const ok = await copyText(configJson)
+        setCopyState(ok ? 'ok' : 'error')
+        window.setTimeout(() => { setCopyState(null) }, 2400)
+      }, [configJson])
+
+      const groups = catalog.groups
+      const lowerQuery = query.trim().toLowerCase()
+      const visibleGroups = useMemo(() => {
+        if (!lowerQuery) return groups
+        return groups
+          .map((group) => {
+            const providerHit = String(group.name || group.id).toLowerCase().includes(lowerQuery)
+            const models = providerHit
+              ? group.models
+              : group.models.filter((model) => String(model.id).toLowerCase().includes(lowerQuery)
+                || String(model.name || '').toLowerCase().includes(lowerQuery))
+            return { ...group, models }
+          })
+          .filter((group) => group.models.length > 0)
+      }, [groups, lowerQuery])
+
+      const values = draft === null ? current : draft
+
+      return h('div', { style: S.page },
+        h('div', { style: S.content },
+          h('h1', { style: S.h1 }, t('title')),
+          h('p', { style: S.subtitle }, t('subtitle')),
+
+          h('section', { style: S.card },
+            h('h2', { style: S.cardTitle }, t('basics')),
+            h('div', { style: S.row },
+              h('div', { style: S.col },
+                h('label', { style: S.label, htmlFor: 'dsp-rounds' }, t('rounds'), h('span', { style: S.hint }, t('roundsHint'))),
+                h('input', {
+                  id: 'dsp-rounds',
+                  type: 'number',
+                  min: 1,
+                  max: 8,
+                  step: 1,
+                  style: S.input,
+                  value: values.rounds,
+                  onChange: (event) => {
+                    const next = Number(event.target.value)
+                    update({ rounds: Number.isFinite(next) ? Math.min(8, Math.max(1, Math.trunc(next))) : 1 })
+                  },
+                }),
+              ),
+              h('div', { style: S.col },
+                h('span', { style: S.label }, t('mode')),
+                h('div', { style: S.segment, role: 'group' },
+                  [['auto', t('modeAuto')], ['text', t('modeText')], ['artifact', t('modeArtifact')]].map(([value, label]) =>
+                    h('button', {
+                      key: value,
+                      type: 'button',
+                      'aria-pressed': values.mode === value,
+                      style: S.segmentItem(values.mode === value),
+                      onClick: () => { update({ mode: value }) },
+                    }, label)),
+                ),
+              ),
+            ),
+          ),
+
+          h('section', { style: S.card },
+            h('h2', { style: S.cardTitle }, t('models')),
+            h('p', { style: S.cardHint }, t('modelsHint')),
+            h('input', {
+              type: 'search',
+              style: S.input,
+              placeholder: t('search'),
+              value: query,
+              onChange: (event) => { setQuery(event.target.value) },
+            }),
+            h('div', { style: { marginTop: 8, color: 'var(--dsw-alias-label-tertiary)', fontSize: 12 } },
+              `${format(t('selectedCount'), selection.size)} · ${format(t('providerCount'), groups.length)}`),
+            catalog.status === 'loading' ? h('p', { style: S.hint }, t('loading')) : null,
+            catalog.status === 'error'
+              ? h('p', { style: S.statusError }, t('loadFailed'), ' ',
+                h('button', { type: 'button', style: S.button(false), onClick: () => { void load() } }, t('retry')))
+              : null,
+            catalog.status === 'ready' && catalog.failures > 0 ? h('p', { style: S.hint }, t('partial')) : null,
+            snapshot.status === 'loading' ? h('p', { style: S.hint }, t('loadingSettings')) : null,
+            snapshot.status === 'unavailable' ? h('p', { style: S.statusError }, t('unavailablePanel')) : null,
+            catalog.status === 'ready' && visibleGroups.length === 0 ? h('p', { style: S.hint }, t('empty')) : null,
+            visibleGroups.map((group) => h('div', { key: group.id, style: S.group },
+              h('div', { style: S.groupHead },
+                h('span', { style: S.groupName }, group.name || group.id),
+                h('span', { style: S.groupId }, group.id)),
+              group.models.map((model) => {
+                const key = routeKey({ provider: group.id, model: model.id })
+                const checked = selection.has(key)
+                return h('label', { key, style: S.model },
+                  h('input', {
+                    type: 'checkbox',
+                    checked,
+                    disabled: !writable,
+                    onChange: () => { toggle(group.id, model.id) },
+                  }),
+                  h('span', { style: S.modelName }, model.name || model.id),
+                  h('span', { style: S.modelId }, model.id === (model.name || model.id) ? '' : model.id),
+                  checked ? h('span', { style: S.badge }, t('authorizedBadge')) : null,
+                )
+              }),
+            )),
+          ),
+
+          h('div', { style: S.notice },
+            h('strong', null, t('nextSteps')),
+            h('div', null, t('step1')),
+            h('div', null, t('step2')),
+            h('div', null, t('step3')),
+          ),
+
+          h('div', { style: S.footer },
+            h('div', { style: feedback && feedback.kind === 'error' ? S.statusError : S.status },
+              feedback ? feedback.text
+                : copyState === 'ok' ? t('copied')
+                  : copyState === 'error' ? t('copyFailed')
+                    : dirty ? t('dirty') : t('upToDate'),
+            ),
+            h('div', { style: S.buttons },
+              h('button', { type: 'button', style: S.button(false), onClick: () => { void onCopy() } }, t('copyConfig')),
+              h('button', {
+                type: 'button',
+                style: S.button(true),
+                disabled: !writable || saving || !dirty,
+                onClick: () => { void onSave() },
+              }, saving ? t('saving') : t('save')),
+            ),
+          ),
+        ),
+      )
+    }
+
+    return {
+      inject: ['slots', 'locale', 'remote', 'remote.session', 'configForms', 'layout', 'remoteAccess'],
+      apply(ctx) {
+        ctx.effect(() => ctx.locale.register(NS, DICTS), 'discuss-panel: dictionaries')
+        const form = ctx.configForms.get(PANEL_ID)
+        const subagentForm = ctx.configForms.get(SUBAGENT_NS)
+        const face = () => ({
+          form,
+          subagentForm,
+          loadCatalog: () => ctx.remote.session.modelCatalog(),
+        })
+        ctx.remoteAccess.whenAccess('session/modelCatalog', function* () {
+          yield ctx.slots.inject('main', () => ctx.slots.register({
+            name: 'main',
+            key: PANEL_ID,
+            locale: NS,
+            inject: face,
+          }, DiscussPage))
+          yield ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+            name: 'sidebar.panellist',
+            id: PANEL_ID,
+            order: 5,
+            locale: NS,
+            label: () => ctx.locale.bind(NS)('panel'),
+          }, DiscussIcon))
+        })
+      },
+    }
+  },
+})

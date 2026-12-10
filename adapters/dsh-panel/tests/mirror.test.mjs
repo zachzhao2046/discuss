@@ -1,0 +1,70 @@
+import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const scratch = await mkdtemp(join(tmpdir(), 'discuss-panel-mirror-'))
+const profile = join(scratch, 'profile')
+await mkdir(profile, { recursive: true })
+await writeFile(join(profile, 'cordis.patch.yml'), '- id: discuss-panel\n  name: dsh-discuss-panel\n', 'utf8')
+
+process.env.USERPROFILE = scratch
+process.env.HOME = scratch
+process.env.DSH_INSTALL_DIR = 'D:/Programs/DeepSeekdHarness/resources/app.asar/dsh/node_modules/@deepseek-ai/dsh'
+
+// Pre-existing skill config: providers and artifactDir must survive the mirror.
+const skillDir = join(scratch, '.discuss')
+await mkdir(skillDir, { recursive: true })
+await writeFile(join(skillDir, 'config.json'), JSON.stringify({
+  rounds: 3,
+  mode: 'auto',
+  artifactDir: './docs',
+  providers: { 'arkcli-agent-plan': { baseURL: 'https://example.invalid/v3' } },
+  models: { openai: ['old-model'] },
+}, null, 2) + '\n', 'utf8')
+
+const mod = await import('file:///C:/Users/edwin/projects/dsh-discuss-panel/index.js')
+console.log('Config schema:', typeof mod.Config, mod.Config === undefined ? '(missing)' : '')
+if (mod.Config === undefined) {
+  console.log('schema factory not resolvable; mirror disabled')
+  process.exit(1)
+}
+
+const ref = (value) => ({ get: () => value })
+let saved = false
+const settings = {
+  documentPath: join(profile, 'cordis.patch.yml'),
+  describe: () => [{ ns: 'discuss-panel', user: saved ? { rounds: 2 } : undefined, value: {} }],
+}
+const cleanups = []
+const ctx = {
+  get: (name) => (name === 'settings' ? settings : undefined),
+  effect: (fn) => { const off = fn(); if (typeof off === 'function') cleanups.push(off); return off },
+  logger: { warn: (...args) => console.log('warn:', ...args) },
+}
+const config = {
+  rounds: ref(2),
+  mode: ref('text'),
+  models: ref([{ provider: 'openai', model: 'gpt-6.1-sol' }, { provider: 'minimax-cn', model: 'MiniMax-M3.1-Flash' }]),
+}
+
+mod.apply(ctx, config)
+await new Promise((resolve) => setTimeout(resolve, 150))
+
+const path = join(scratch, '.discuss', 'config.json')
+const before = JSON.parse(await readFile(path, 'utf8'))
+console.log('before save (user section absent):', JSON.stringify(before))
+
+saved = true
+await writeFile(join(profile, 'cordis.patch.yml'), '- id: discuss-panel\n  name: dsh-discuss-panel\n  config:\n    rounds: 2\n', 'utf8')
+await new Promise((resolve) => setTimeout(resolve, 400))
+
+const after = JSON.parse(await readFile(path, 'utf8'))
+console.log('after save:', JSON.stringify(after, null, 2))
+console.log('rounds mirrored:', after.rounds === 2)
+console.log('mode mirrored:', after.mode === 'text')
+console.log('models mirrored:', JSON.stringify(after.models))
+console.log('providers preserved:', after.providers !== undefined && after.providers['arkcli-agent-plan'] !== undefined)
+console.log('artifactDir preserved:', after.artifactDir === './docs')
+console.log('no target written:', after.target === undefined)
+
+for (const off of cleanups) off()

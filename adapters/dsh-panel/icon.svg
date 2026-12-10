@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Round table">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#1f6feb" />
+  <circle cx="32" cy="18" r="6.5" fill="none" stroke="#ffffff" stroke-width="3" />
+  <circle cx="16" cy="42" r="6.5" fill="none" stroke="#ffffff" stroke-width="3" />
+  <circle cx="48" cy="42" r="6.5" fill="none" stroke="#ffffff" stroke-width="3" />
+  <path d="M28 23.4 20 36.2M36 23.4l8 12.8M22.6 44h18.8" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" />
+</svg>

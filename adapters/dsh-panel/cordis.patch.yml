@@ -1,0 +1,5 @@
+# Mounts the discuss panel. The Host half is empty; the browser half is
+# discovered through this package's `dsh.client` manifest and `./client` export.
+- insert:
+    - id: discuss-panel
+      name: dsh-discuss-panel

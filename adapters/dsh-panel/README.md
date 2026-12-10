@@ -1,0 +1,50 @@
+# discuss panel for DSH
+
+A DSH bundle that ships **inside the discuss skill**, at `<skill>/adapters/dsh-panel`.
+It adds a sidebar entry and one settings page for the skill's round table, so the
+participants and rounds are configured from the GUI instead of by hand-editing JSON.
+
+## Relationship to the skill
+
+The package lives in this repository on purpose: it is the skill's DSH adapter, next to
+`adapters/dsh-catalog`. The Host half links the skill it ships beside into a skills root,
+so installing the plugin also installs the skill — one checkout, one upgrade path.
+
+## What it does
+
+- **Left sidebar entry** — a "Round table" row beside the other plugin panels. Clicking it opens a full page in the main column, exactly like Plugins or Automation tasks.
+- **Discussion settings** — rounds (1–8) and output mode (`auto` / `text` / `artifact`). The discussion topic itself is given in the conversation through the skill, so there is no target field.
+- **Model list** — every provider and model the running host registers, grouped by provider, with search. The list comes from the same live catalogue the Subagent settings page uses.
+- **One save, everything applied** — pressing **Save** writes three things together:
+  1. this plugin's settings (rounds, mode, participants);
+  2. the `subagent-model-selection-settings` route list, so the checked models appear under **Plugins → Subagent** immediately;
+  3. `~/.discuss/config.json`, mirrored by the Host half, keeping every field the panel does not own (`providers`, `artifactDir`, …). The next `/discuss` run uses the new participants with no follow-up command.
+
+## Install
+
+Install this directory as a local bundle from **Plugins → Add plugin**, or with the
+`plugin_manager` tool using the absolute path of this folder. The folder must stay in
+place: a local bundle is linked, not copied.
+
+On activation the Host half also links the skill this package sits in, as
+`<skills root>/discuss` (a junction on Windows, a directory symlink elsewhere), unless an
+entry already exists there. Set `installSkill: false` on the plugin row to opt out.
+
+## How the mirror works
+
+The Host half declares a volatile `Config` (rounds, mode, models) and watches the profile
+patch the settings editor commits. When that document changes and the row already carries
+user values, it rewrites `~/.discuss/config.json` from the live configuration. A profile
+that never saved from the page is left untouched, so installing the plugin cannot
+overwrite an existing discussion configuration.
+
+The schema factory is imported from the running installation's ASAR
+(`process.resourcesPath` / `DSH_INSTALL_DIR`), because a profile-installed bundle cannot
+resolve `@deepseek-ai/*` through ordinary Node resolution. When that import fails, the
+Host half stays inert and the page reports that the settings namespace is unavailable.
+
+## Limitations
+
+- The mirror writes `rounds`, `mode`, and `models`; other discussion fields are preserved from the existing file rather than surfaced in the UI.
+- Providers that fail to load are reported and omitted; the rest of the catalogue still renders.
+- Verified against the packaged Windows Desktop build.

@@ -86,6 +86,8 @@ discuss/
     discuss.py             便携 API 引擎（Python 标准库，任何宿主都能跑）
     config.example.json    配置样例
   adapters/                各宿主可直接拷贝的命令/规则文件
+    dsh-catalog/           DSH 只读模型目录 Host 插件（给 /discuss config 用）
+    dsh-panel/             DSH 侧栏设置面板插件：轮数/产出模式/参战模型，保存即写本技能配置
 ```
 
 ## 两种产出形态
