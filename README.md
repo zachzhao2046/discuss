@@ -277,6 +277,17 @@ cd ~/.agents/skills && zip -r discuss-skill.zip discuss
 
 N 位 × R 轮 + N 次确认 = N·(R+1) 次调用，外加宿主 agent 的两次落笔（草稿、终稿）。开跑前把数字报给用户；`rounds` 上限 8，默认 3。
 
+## 许可
+
+本技能与 `adapters/dsh-panel`（npm 包 `dsh-discuss`）采用**双许可**：
+
+- **开源使用**：[AGPL-3.0-or-later](LICENSE)。个人、研究、遵守 AGPL 的开源项目都可以直接用；**网络服务**同样受第 13 条约束，需要向使用者提供完整源码。
+- **商业使用**：闭源集成、SaaS/托管、企业内部大规模部署等，请先取得商业许可 —— [COMMERCIAL.md](COMMERCIAL.md)，联系 **zach.zhao.2046@gmail.com**。
+
+提交代码前请阅读 [CLA.md](CLA.md)：贡献者保留版权，但授权本项目以任意许可（含商业许可）再分发，双许可才成立。
+
+历史说明：本次双许可变更之前的仓库快照按 MIT 发布（当时尚未发布到 npm），MIT 不可撤销；`dsh-discuss` 0.1.0 是双许可下的首个发布版本。
+
 ## 属于 agent-skills 集合
 
 这个仓库是 [zachzhao2046/agent-skills](https://github.com/zachzhao2046/agent-skills) 集合中的一员：一个 skill 一个仓库，仓库根就是 `SKILL.md`；集合仓库只放索引、清单和安装脚本，不复制代码。装别的 skill 或看全清单去那边。

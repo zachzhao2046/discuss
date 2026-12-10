@@ -50,3 +50,12 @@ Host half stays inert and the page reports that the settings namespace is unavai
 - Providers that fail to load are reported and omitted; the rest of the catalogue still renders.
 - **No "update to X" button**: the Plugins page derives that button from the npm registry, and this bundle is installed as a local directory link. Publishing the package (under this name, which is currently unclaimed on npm) makes the button appear automatically once a newer version is out.
 - Verified against the packaged Windows Desktop build.
+
+## License
+
+Dual-licensed:
+
+- **Open source**: [AGPL-3.0-or-later](LICENSE). Network services that use it must offer their complete source to their users, as section 13 requires.
+- **Commercial**: closed-source integration, SaaS/hosting, or large internal deployments need a commercial license — see [COMMERCIAL.md](COMMERCIAL.md) or write to **zach.zhao.2046@gmail.com**.
+
+Contributions need [CLA.md](CLA.md) so the dual license stays possible. Repository snapshots before this change were MIT (never published to npm); 0.1.0 is the first release under the dual license.

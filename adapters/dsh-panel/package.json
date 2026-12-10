@@ -2,8 +2,11 @@
   "name": "dsh-discuss",
   "version": "0.1.0",
   "description": "Round-table discussion panel for DeepSeek Harness: a sidebar entry, a settings page for rounds, output mode and participants, and one save that authorizes the models and updates the discuss skill configuration.",
-  "license": "MIT",
-  "author": "zachzhao2046",
+  "license": "AGPL-3.0-or-later",
+  "author": {
+    "name": "zachzhao2046",
+    "email": "zach.zhao.2046@gmail.com"
+  },
   "homepage": "https://github.com/zachzhao2046/discuss#readme",
   "repository": {
     "type": "git",
@@ -36,6 +39,9 @@
     "docs",
     "icon.svg",
     "README.md",
+    "LICENSE",
+    "COMMERCIAL.md",
+    "CLA.md",
     "skill"
   ],
   "scripts": {
