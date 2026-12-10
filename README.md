@@ -3,7 +3,7 @@
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
 [![Commercial license](https://img.shields.io/badge/commercial-license%20required-green.svg)](COMMERCIAL.md)
 
-**许可：AGPL-3.0-or-later，商用需另行授权。** 个人、研究、遵守 AGPL 的开源项目免费使用；闭源集成、SaaS / 托管、企业内部大规模部署请先看 [COMMERCIAL.md](COMMERCIAL.md) 与 [PRICING.md](PRICING.md)，或直接联系 **zach.zhao.2046@gmail.com**。
+**许可：AGPL-3.0-or-later，商用需另行授权。** 个人、研究、遵守 AGPL 的开源项目免费使用；闭源集成、SaaS / 托管、企业内部大规模部署请先看 [COMMERCIAL.md](COMMERCIAL.md)，或直接联系 **zach.zhao.2046@gmail.com**。
 
 一个问题交给多个模型分别作答，让它们读到彼此的发言后多轮交锋，最后由宿主 agent 综合成结论。
 
@@ -287,7 +287,7 @@ N 位 × R 轮 + N 次确认 = N·(R+1) 次调用，外加宿主 agent 的两次
 本技能与 `adapters/dsh-panel`（npm 包 `dsh-discuss`）采用**双许可**：
 
 - **开源使用**：[AGPL-3.0-or-later](LICENSE)。个人、研究、遵守 AGPL 的开源项目都可以直接用；**网络服务**同样受第 13 条约束，需要向使用者提供完整源码。
-- **商业使用**：闭源集成、SaaS/托管、企业内部大规模部署等，请先取得商业许可 —— [COMMERCIAL.md](COMMERCIAL.md)、参考报价 [PRICING.md](PRICING.md)，联系 **zach.zhao.2046@gmail.com**。
+- **商业使用**：闭源集成、SaaS/托管、企业内部大规模部署等，请先取得商业许可 —— 见 [COMMERCIAL.md](COMMERCIAL.md)，联系 **zach.zhao.2046@gmail.com** 洽谈。
 
 提交代码前请阅读 [CLA.md](CLA.md)：贡献者保留版权，但授权本项目以任意许可（含商业许可）再分发，双许可才成立。
 
