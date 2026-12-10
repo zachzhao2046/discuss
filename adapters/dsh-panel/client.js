@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: 'dsh-discuss-panel',
+  id: 'dsh-discuss',
   factory(require) {
     const React = require('react')
     const { useCallback, useEffect, useMemo, useRef, useState } = React
@@ -12,7 +12,7 @@ window.__ModuleLoader__.load({
     /** Host-owned allowlist of routes subagents may be given. */
     const SUBAGENT_NS = 'subagent-model-selection-settings'
     /** The package name the Plugins page compares against when drawing row actions. */
-    const PACKAGE_NAME = 'dsh-discuss-panel'
+    const PACKAGE_NAME = 'dsh-discuss'
     /** Shown on this bundle's page; keep in step with package.json. */
     const VERSION = '0.1.0'
 

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 const scratch = await mkdtemp(join(tmpdir(), 'discuss-panel-mirror-'))
 const profile = join(scratch, 'profile')
 await mkdir(profile, { recursive: true })
-await writeFile(join(profile, 'cordis.patch.yml'), '- id: discuss-panel\n  name: dsh-discuss-panel\n', 'utf8')
+await writeFile(join(profile, 'cordis.patch.yml'), '- id: discuss-panel\n  name: dsh-discuss\n', 'utf8')
 
 process.env.USERPROFILE = scratch
 process.env.HOME = scratch
@@ -22,7 +22,7 @@ await writeFile(join(skillDir, 'config.json'), JSON.stringify({
   models: { openai: ['old-model'] },
 }, null, 2) + '\n', 'utf8')
 
-const mod = await import('file:///C:/Users/edwin/projects/dsh-discuss-panel/index.js')
+const mod = await import('file:///C:/Users/edwin/projects/dsh-discuss/index.js')
 console.log('Config schema:', typeof mod.Config, mod.Config === undefined ? '(missing)' : '')
 if (mod.Config === undefined) {
   console.log('schema factory not resolvable; mirror disabled')
@@ -55,7 +55,7 @@ const before = JSON.parse(await readFile(path, 'utf8'))
 console.log('before save (user section absent):', JSON.stringify(before))
 
 saved = true
-await writeFile(join(profile, 'cordis.patch.yml'), '- id: discuss-panel\n  name: dsh-discuss-panel\n  config:\n    rounds: 2\n', 'utf8')
+await writeFile(join(profile, 'cordis.patch.yml'), '- id: discuss-panel\n  name: dsh-discuss\n  config:\n    rounds: 2\n', 'utf8')
 await new Promise((resolve) => setTimeout(resolve, 400))
 
 const after = JSON.parse(await readFile(path, 'utf8'))

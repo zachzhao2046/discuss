@@ -1,6 +1,6 @@
-# discuss panel for DSH
+# dsh-discuss
 
-A DSH bundle that ships **inside the discuss skill**, at `<skill>/adapters/dsh-panel`.
+A DSH bundle (`dsh-discuss`) that ships **inside the discuss skill**, at `<skill>/adapters/dsh-panel`.
 It adds a sidebar entry and one settings page for the skill's round table, so the
 participants and rounds are configured from the GUI instead of by hand-editing JSON.
 

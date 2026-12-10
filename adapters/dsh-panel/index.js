@@ -118,10 +118,14 @@ const SKILL_ENTRY = 'discuss'
  */
 function skillSource() {
   const packageDir = dirname(fileURLToPath(import.meta.url))
-  const candidate = resolve(packageDir, '..', '..')
-  const hasManifest = existsSync(join(candidate, 'SKILL.md'))
-  const hasEngine = existsSync(join(candidate, 'scripts', 'discuss.py'))
-  return hasManifest && hasEngine ? candidate : undefined
+  // A checkout keeps the skill two levels up, beside `adapters/`; a published
+  // copy carries it in `skill/`. The live checkout wins so edits apply at once.
+  for (const candidate of [resolve(packageDir, '..', '..'), join(packageDir, 'skill')]) {
+    const hasManifest = existsSync(join(candidate, 'SKILL.md'))
+    const hasEngine = existsSync(join(candidate, 'scripts', 'discuss.py'))
+    if (hasManifest && hasEngine) return candidate
+  }
+  return undefined
 }
 
 /**

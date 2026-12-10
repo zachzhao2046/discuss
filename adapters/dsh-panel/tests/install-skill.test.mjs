@@ -34,7 +34,7 @@ console.log('skill link created:', linked)
 if (linked) {
   console.log('link target:', await readlink(target))
   const real = await realpath(target)
-  console.log('resolves to skill repo:', real.toLowerCase().endsWith('skills\\discuss') || real.toLowerCase().endsWith('skills/discuss'))
+  console.log('resolves to:', real)
   console.log('SKILL.md reachable:', existsSync(join(target, 'SKILL.md')))
   console.log('engine reachable:', existsSync(join(target, 'scripts', 'discuss.py')))
 }

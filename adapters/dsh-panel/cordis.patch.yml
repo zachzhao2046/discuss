@@ -2,4 +2,4 @@
 # discovered through this package's `dsh.client` manifest and `./client` export.
 - insert:
     - id: discuss-panel
-      name: dsh-discuss-panel
+      name: dsh-discuss

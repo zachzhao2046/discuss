@@ -1,9 +1,27 @@
 {
-  "name": "dsh-discuss-panel",
+  "name": "dsh-discuss",
   "version": "0.1.0",
-  "private": true,
+  "description": "Round-table discussion panel for DeepSeek Harness: a sidebar entry, a settings page for rounds, output mode and participants, and one save that authorizes the models and updates the discuss skill configuration.",
+  "license": "MIT",
+  "author": "zachzhao2046",
+  "homepage": "https://github.com/zachzhao2046/discuss#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zachzhao2046/discuss.git",
+    "directory": "adapters/dsh-panel"
+  },
+  "bugs": {
+    "url": "https://github.com/zachzhao2046/discuss/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "discuss",
+    "multi-model",
+    "round-table"
+  ],
   "type": "module",
-  "description": "Round-table discussion panel for DeepSeek Harness: a sidebar entry, a settings page, and one-click subagent route authorization.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -17,8 +35,16 @@
     "locale/*.json",
     "docs",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "skill"
   ],
+  "scripts": {
+    "prepack": "node scripts/bundle-skill.mjs",
+    "test": "node --test tests/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
