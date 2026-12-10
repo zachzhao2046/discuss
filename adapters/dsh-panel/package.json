@@ -1,6 +1,6 @@
 {
   "name": "dsh-discuss",
-  "version": "0.1.0",
+  "version": "1.0.1",
   "description": "Round-table discussion panel for DeepSeek Harness: a sidebar entry, a settings page for rounds, output mode and participants, and one save that authorizes the models and updates the discuss skill configuration.",
   "license": "AGPL-3.0-or-later",
   "author": {

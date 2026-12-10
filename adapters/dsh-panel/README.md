@@ -54,6 +54,22 @@ Host half stays inert and the page reports that the settings namespace is unavai
 - **No "update to X" button**: the Plugins page derives that button from the npm registry, and this bundle is installed as a local directory link. Publishing the package (under this name, which is currently unclaimed on npm) makes the button appear automatically once a newer version is out.
 - Verified against the packaged Windows Desktop build.
 
+## Releasing
+
+The published name is `dsh-discuss`. The first public version is **1.0.1**; earlier
+`0.1.0` was only submitted, never released.
+
+```sh
+npm version patch          # or minor / major
+npm publish --registry https://registry.npmjs.org/
+```
+
+npm places a new publisher's first submissions in **staged publishing**: the registry lists
+a `0.0.0-stage` placeholder owned by the publisher while the submitted versions await
+review, and the real version becomes installable once that review approves it. Publishing
+again during the wait only queues another version; check `npm view dsh-discuss dist-tags`
+before announcing a release.
+
 ## License
 
 Dual-licensed:

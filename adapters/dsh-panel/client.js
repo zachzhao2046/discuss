@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     /** The package name the Plugins page compares against when drawing row actions. */
     const PACKAGE_NAME = 'dsh-discuss'
     /** Shown on this bundle's page; keep in step with package.json. */
-    const VERSION = '0.1.0'
+    const VERSION = '1.0.1'
 
     const DICTS = {
       zh: {
