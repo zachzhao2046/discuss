@@ -26,13 +26,33 @@ so installing the plugin also installs the skill — one checkout, one upgrade p
 
 ## Install
 
-Install this directory as a local bundle from **Plugins → Add plugin**, or with the
-`plugin_manager` tool using the absolute path of this folder. The folder must stay in
-place: a local bundle is linked, not copied.
+Published as **`dsh-discuss`** on npm. Three ways in, pick one:
 
-On activation the Host half also links the skill this package sits in, as
-`<skills root>/discuss` (a junction on Windows, a directory symlink elsewhere), unless an
-entry already exists there. Set `installSkill: false` on the plugin row to opt out.
+**1. From the interface** — **Plugins → Add plugin**, enter `dsh-discuss`, install, then enable it.
+
+**2. From a terminal** — installs into the profile you name:
+
+```sh
+dsh plugin --profile desktop add -w dsh-discuss    # Desktop
+dsh plugin --profile web add -w dsh-discuss        # a dsh web deployment
+```
+
+**3. From a checkout** — for development or an air-gapped machine. Point **Plugins → Add plugin → local directory** at `<repo>/adapters/dsh-panel`. A local directory is linked, not copied, so edits apply immediately.
+
+Installing the plugin also installs the skill: on activation the Host half links the skill this package sits in, as `<skills root>/discuss` (a junction on Windows, a directory symlink elsewhere), unless an entry already exists there. Set `installSkill: false` on the plugin row to opt out and place the skill yourself.
+
+After installing, refresh the window (**Ctrl+R**) and open a new session; the sidebar shows **Round table**, and `/discuss` is available as a skill.
+
+### If something does not show up
+
+| Symptom | Fix |
+|---|---|
+| `dsh-discuss` is not found in China | The local registry mirror lags behind npm. Add `--registry https://registry.npmjs.org/` to the install command, or wait for the mirror to sync. |
+| The plugin row is active but the sidebar has no **Round table** | The browser half has not loaded yet: refresh the window, then open a new session. |
+| The skill is not installed | Your skills root may be non-standard. Put the checkout (or its `skill/` directory) under `~/.agents/skills/discuss` or `~/.dsh/skills/discuss` manually. |
+| The skill is installed where you do not want it | Set `installSkill: false` on the plugin row and manage the directory yourself. |
+
+**Do not remove a locally linked install casually.** In this DSH build, uninstalling a bundle that was installed from a local directory deletes that directory's contents. Keep the checkout committed (or back it up) before removing it from Plugins.
 
 ## How the mirror works
 
