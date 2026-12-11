@@ -52,7 +52,7 @@ After installing, refresh the window (**Ctrl+R**) and open a new session; the si
 | The skill is not installed | Your skills root may be non-standard. Put the checkout (or its `skill/` directory) under `~/.agents/skills/discuss` or `~/.dsh/skills/discuss` manually. |
 | The skill is installed where you do not want it | Set `installSkill: false` on the plugin row and manage the directory yourself. |
 
-**Do not remove a locally linked install casually.** In this DSH build, uninstalling a bundle that was installed from a local directory deletes that directory's contents. Keep the checkout committed (or back it up) before removing it from Plugins.
+**Do not switch a linked install to the registry one in place.** In the DSH build this was verified against (0.2.2-rc.5), installing a bundle from a local directory creates a `link:` dependency, and the next *install by package name* — after removing the link — **empties that local directory**: all of its files are deleted, not just the link. Reproduced twice. Keep the checkout committed (or copy it elsewhere) before switching, and restore with `git checkout -- adapters/dsh-panel` if it happens.
 
 ## How the mirror works
 
