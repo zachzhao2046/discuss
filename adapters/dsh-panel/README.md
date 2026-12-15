@@ -23,6 +23,7 @@ so installing the plugin also installs the skill — one checkout, one upgrade p
   1. this plugin's settings (rounds, mode, participants);
   2. the `subagent-model-selection-settings` route list, so the checked models appear under **Plugins → Subagent** immediately;
   3. `~/.discuss/config.json`, mirrored by the Host half, keeping every field the panel does not own (`providers`, `artifactDir`, …). The next `/discuss` run uses the new participants with no follow-up command.
+- **Pre-discussion web research** — a "Pre-discussion web research" card detects the search engines this machine can actually use (host `web_search` plus its current provider, ready ModSearch engines, Doubao Search when `WEB_SEARCH_API_KEY` is present) and lets you check which ones to use, pick the region focus, and set pack size/timeout. `research` is mirrored into `config.json`, where the skill's research stage reads it.
 
 ## Install
 
@@ -69,7 +70,7 @@ The diagnostic lands in `~/.dsh/bot/logs/diagnostics.jsonl`, and the recorded fi
 
 ## How the mirror works
 
-The Host half declares a volatile `Config` (rounds, mode, models) and watches the profile
+The Host half declares a volatile `Config` (rounds, mode, models, research) and watches the profile
 patch the settings editor commits. When that document changes and the row already carries
 user values, it rewrites `~/.discuss/config.json` from the live configuration. A profile
 that never saved from the page is left untouched, so installing the plugin cannot
@@ -80,15 +81,39 @@ The schema factory is imported from the running installation's ASAR
 resolve `@deepseek-ai/*` through ordinary Node resolution. When that import fails, the
 Host half stays inert and the page reports that the settings namespace is unavailable.
 
+## Research engines
+
+The research card is **detect-then-check**: it never shows an engine as selectable
+unless this machine reported it usable.
+
+- **Host `web_search`** — the provider listing and current provider come from the Host
+  half's read-only `GET /discuss-panel/research` route (registered through `webServer`
+  when the host has one). `web_search` always follows the provider pinned in DSH's Web
+  search settings; the card shows which one that is (e.g. `modsearch`).
+- **ModSearch engines** — the panel reads the same `GET /modsearch/config?doctor=1`
+  readiness list ModSearch's own card uses. Ready keyless engines (Firecrawl, Keenable,
+  You.com, Antigravity CLI) are selectable as `modsearch:<engine>`; engines needing a key
+  (Tavily, Exa) stay out until configured.
+- **Doubao Search** — the Host half checks `WEB_SEARCH_API_KEY` in the environment and in
+  `byted-web-search`'s `.env`, and reports availability without exposing the key.
+- Nothing in detection searches the web, spends quota, or changes settings. The
+  `research` engine ids are saved in `.discuss/config.json` under `research.engines`.
+
+The heavy lifting lives in the skill: `scripts/research.py` runs the CLI-able engines and
+writes `last-research.json` / `last-research.md`; the main agent collects host
+`web_search` sources with `--host-results`. Portable `run` builds the pack automatically.
+
 ## Limitations
 
-- The mirror writes `rounds`, `mode`, and `models`; other discussion fields are preserved from the existing file rather than surfaced in the UI.
+- The mirror writes `rounds`, `mode`, `models`, and `research`; other discussion fields are preserved from the existing file rather than surfaced in the UI.
+- Research is executed by the skill (main agent + `scripts/research.py`), not by the browser page; the card only detects engines and stores the selection. The `host` engine is only usable in the DSH native flow; the portable API engine skips it.
 - Providers that fail to load are reported and omitted; the rest of the catalogue still renders.
 - **Update button follows the install source**: the Plugins page derives an "update to X" button from the npm registry, and the panel header offers the same update when a newer stable version is published. A local-directory link is not updatable and shows neither; the in-panel update also needs the plugin manager and takes effect after a restart.
 - Requires DSH 0.3+. Verified against the packaged Windows Desktop build on DSH 0.3.0-rc.2. The page injects `remote.models` and reads `remote.models.catalog()`, the same namespace and call the Subagent settings page uses.
 
 ## Changes
 
+- **1.1.0** — Pre-discussion web research: the panel detects available engines and stores the selection (`.researchEnabled`, `.researchEngines`, `.researchRegion`, `.researchPerEngine`, `.researchTotal`, `.researchTimeoutSeconds`, `.researchRoundExtra`); the Host half adds a read-only `GET /discuss-panel/research` detection route and mirrors `research` into `config.json`; the skill adds `scripts/research.py`, `discuss.py research`, prompt injection of the shared sourced pack, and `run --research-file`.
 - **1.0.7** — Version bump so 1.0.6 installs can exercise the in-panel update button; no code changes. Verified end to end on the packaged Desktop build: 1.0.6 offered the button, installed 1.0.7, and the panel came back reporting v1.0.7.
 - **1.0.6** — The panel header checks the npm registry through the plugin manager and offers an **Update to vX** button when a newer stable version exists; the running version is shown beside the title.
 - **1.0.5** — Documentation: correct the reload instructions for the packaged Desktop build (no page-reload shortcut; restart the app or F12 → `location.reload()`), and describe how the update button follows the install source.

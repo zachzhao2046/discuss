@@ -34,6 +34,14 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+try:
+    import research as research_lib
+except Exception:  # noqa: BLE001 - a checkout without research.py still runs plain discussions
+    research_lib = None
+
 DEFAULT_ROUNDS = 3
 MIN_ROUNDS = 1
 MAX_ROUNDS = 8
@@ -135,6 +143,17 @@ def cmd_show(cfg, path):
     print("rounds: %s" % rounds)
     print("mode: %s (text <=%d words/round, artifact <=%d words/round)"
           % (mode, effective_max_words(cfg, MODE_TEXT), effective_max_words(cfg, MODE_ARTIFACT)))
+    if research_lib is not None:
+        try:
+            research = research_lib.normalize_research(cfg.get("research"))
+        except ValueError as exc:
+            print("research: INVALID (%s)" % exc)
+        else:
+            print("research: %s | region=%s | engines=%s | <=%d items (%d/engine, %ss) | roundExtra=%s"
+                  % ("on" if research["enabled"] else "off", research["region"],
+                     ", ".join(research["engines"]) or "auto", research["total"],
+                     research["perEngine"], research["timeoutSeconds"],
+                     "on" if research["roundExtra"] else "off"))
     print("participants: %d" % len(people))
     if not people:
         print("  nothing configured yet; run: discuss.py models '{\"provider\":[\"model\"]}'")
@@ -553,14 +572,24 @@ def clip(text, limit):
     return text[:limit] + "\n\n[…草稿过长，已截断；原文 %d 字，剩余部分未送审]" % len(text)
 
 
-def build_prompt(person, question, round_index, prior, max_words, mode):
+def research_block(pack):
+    """The shared material block, or '' when no pack is attached."""
+    if research_lib is None or not isinstance(pack, dict) or not isinstance(pack.get("items"), list):
+        return ""
+    return research_lib.format_pack_markdown(pack)
+
+
+def build_prompt(person, question, round_index, prior, max_words, mode, research=None):
     if mode == MODE_ARTIFACT:
-        return _build_artifact_prompt(person, question, round_index, prior, max_words)
+        return _build_artifact_prompt(person, question, round_index, prior, max_words, research)
 
     lines = [
         "你是圆桌讨论的参与者「%s」，使用的模型是 %s。" % (person["label"], person["model"]),
         "讨论的问题：\n" + question,
     ]
+    block = research_block(research)
+    if block:
+        lines.append("\n" + block)
     if prior:
         lines.append(
             "\n各方上一轮发言如下：\n%s\n\n现在进入第 %d 轮：先指出别人错在哪、漏了什么（可以点名），"
@@ -576,11 +605,14 @@ def build_prompt(person, question, round_index, prior, max_words, mode):
     return "\n".join(lines)
 
 
-def _build_artifact_prompt(person, question, round_index, prior, max_words):
+def _build_artifact_prompt(person, question, round_index, prior, max_words, research=None):
     lines = [
         "你是圆桌讨论的参与者「%s」，使用的模型是 %s。" % (person["label"], person["model"]),
         "本次要交付的东西（用户的原始要求）：\n" + question,
     ]
+    block = research_block(research)
+    if block:
+        lines.append("\n" + block)
     if prior:
         lines.append(
             "\n各方上一轮的观点如下：\n%s\n\n现在进入第 %d 轮：**只就分歧点交锋**——逐条列出你反对的决策、"
@@ -598,11 +630,14 @@ def _build_artifact_prompt(person, question, round_index, prior, max_words):
     return "\n".join(lines)
 
 
-def build_review_prompt(person, question, draft, mode):
+def build_review_prompt(person, question, draft, mode, research=None):
+    block = research_block(research)
+    context = ("\n" + block) if block else ""
     if mode == MODE_ARTIFACT:
         return "\n".join([
             "你是圆桌讨论的参与者「%s」，使用的模型是 %s。" % (person["label"], person["model"]),
             "用户的原始要求：\n%s" % question,
+            context,
             "\n主 agent 已据此写出交付物草稿：\n<<<\n%s\n>>>" % draft,
             "\n请逐项检查，**只报会改变交付物的问题**：",
             "1) 完整性：该有的章节/条目有没有缺",
@@ -618,6 +653,7 @@ def build_review_prompt(person, question, draft, mode):
     return "\n".join([
         "你是圆桌讨论的参与者「%s」，使用的模型是 %s。" % (person["label"], person["model"]),
         "讨论的问题：\n%s" % question,
+        context,
         "\n主 agent 已把全场讨论整理成下面这版结论草稿：\n<<<\n%s\n>>>" % draft,
         "\n请做最终确认：这版结论是否吸纳了你的观点？有没有事实错误、过度概括、或把关键分歧抹平了？"
         "只指出真正会改变结论的问题，不要挑措辞。",
@@ -650,7 +686,8 @@ def render_block(answers):
     return "\n\n".join(parts)
 
 
-def cmd_run(cfg, path, question, as_json, rounds_override, out_path, quiet, mode, max_words_override):
+def cmd_run(cfg, path, question, as_json, rounds_override, out_path, quiet, mode, max_words_override,
+            research_file=None):
     people = flatten_participants(cfg.get("models"))
     if not people:
         die("no participants configured. run: discuss.py models '{\"provider\":[\"model-a\",\"model-b\"]}'")
@@ -676,11 +713,39 @@ def cmd_run(cfg, path, question, as_json, rounds_override, out_path, quiet, mode
     info("discuss: %d participants x %d rounds = %d calls (mode=%s, <=%d words each)"
          % (len(people), rounds, len(people) * rounds, mode, max_words))
 
+    research_pack = None
+    research_config = {}
+    if research_lib is not None:
+        try:
+            research_config = research_lib.normalize_research(cfg.get("research"))
+        except ValueError as exc:
+            die("invalid config.research: %s" % exc)
+    if research_file:
+        if research_lib is None:
+            die("research.py is missing; cannot read --research-file")
+        try:
+            research_pack = research_lib.load_pack(research_file)
+        except (OSError, ValueError) as exc:
+            die("cannot read research pack %s (%s)" % (research_file, exc))
+        info("research: using %s (%d sources, question=%r)"
+             % (research_file, len(research_pack.get("items") or []), research_pack.get("question")))
+    elif research_config.get("enabled"):
+        if research_lib is None:
+            die("config.research is enabled but research.py is missing from this skill")
+        info("research: building the shared material pack (region=%s, engines=%s)"
+             % (research_config.get("region"), ", ".join(research_config.get("engines") or []) or "auto"))
+        research_pack = research_lib.build_pack(question, research_config, path.parent)
+        info("research: %d sources; engines: %s"
+             % (len(research_pack.get("items") or []),
+                ", ".join("%s=%s" % (status["id"], status["count"]) for status in research_pack.get("engines") or [])))
+        for warning in research_pack.get("warnings") or []:
+            info("research: WARNING " + warning)
+
     sessions = {}
     history = []
     for round_index in range(1, rounds + 1):
         prior = render_block(history[-1]["answers"]) if history else ""
-        prompts = [build_prompt(p, question, round_index, prior, max_words, mode) for p in people]
+        prompts = [build_prompt(p, question, round_index, prior, max_words, mode, research_pack) for p in people]
 
         def work(index):
             person = people[index]
@@ -708,6 +773,13 @@ def cmd_run(cfg, path, question, as_json, rounds_override, out_path, quiet, mode
         "participants": [p["label"] + " / " + p["model"] for p in people],
         "history": history,
     }
+    if research_pack is not None:
+        result["research"] = {
+            "question": research_pack.get("question"),
+            "file": str((path.parent / "last-research.json").resolve()),
+            "items": len(research_pack.get("items") or []),
+            "engines": research_pack.get("engines") or [],
+        }
 
     target = Path(out_path).expanduser() if out_path else path.parent / "last-run.json"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -789,12 +861,30 @@ def cmd_review(cfg, path, draft, question, as_json, out_path, quiet, mode, draft
 
     info("review: %d participants confirm the draft in parallel (mode=%s)" % (len(people), mode))
 
+    research_pack = None
+    if research_lib is not None:
+        try:
+            research_config = research_lib.normalize_research(cfg.get("research"))
+        except ValueError:
+            research_config = {}
+        pack_path = path.parent / "last-research.json"
+        if research_config.get("enabled") and pack_path.exists():
+            try:
+                pack = research_lib.load_pack(pack_path)
+            except (OSError, ValueError):
+                pack = None
+            # Reviewers only see material that belongs to this question.
+            if pack is not None and pack.get("question") == question:
+                research_pack = pack
+                info("research: reviewers receive the shared pack (%d sources)" % len(pack.get("items") or []))
+
     sessions = {}
 
     def work(index):
         person = people[index]
         _, entry = provider_cfg(cfg, person["provider"])
-        text, error = call_participant(entry, person, build_review_prompt(person, question, draft_for_review, mode),
+        text, error = call_participant(entry, person,
+                                       build_review_prompt(person, question, draft_for_review, mode, research_pack),
                                        temperature, timeout, sessions)
         verdict = parse_verdict(text)
         return {
@@ -913,6 +1003,10 @@ CONFIG_DEFAULTS = {
     "maxWordsArtifact": DEFAULT_MAX_WORDS_ARTIFACT, "reviewDraftChars": DEFAULT_REVIEW_CHARS,
     "artifactDir": "./discuss-out", "temperature": DEFAULT_TEMPERATURE,
     "timeoutSeconds": DEFAULT_TIMEOUT,
+    "research": (research_lib.RESEARCH_DEFAULTS if research_lib is not None else {
+        "enabled": False, "engines": [], "region": "auto", "perEngine": 3,
+        "total": 8, "timeoutSeconds": 20, "roundExtra": False,
+    }),
 }
 
 
@@ -1065,6 +1159,13 @@ def validate_config_patch(patch):
                 die("%s must be a finite number" % key)
             if (key == "temperature" and not 0 <= value <= 2) or (key == "timeoutSeconds" and value <= 0):
                 die("temperature must be 0-2; timeoutSeconds must be greater than zero")
+        elif key == "research":
+            if research_lib is None:
+                die("research.py is missing; cannot validate a research setting")
+            try:
+                research_lib.validate_research_patch(value)
+            except ValueError as exc:
+                die("invalid research setting: %s" % exc)
         else:
             die("unsupported wizard setting: %s" % key)
 
@@ -1113,6 +1214,38 @@ def cmd_config(cfg, path, raw=None, expected=None, catalog_file=None):
 
 
 # ---------------------------------------------------------------- CLI
+
+def cmd_research(cfg, path, args):
+    if research_lib is None:
+        die("research.py is missing from this skill")
+    if args.detect:
+        print(json.dumps(research_lib.detect(), ensure_ascii=False, indent=2))
+        return
+    question = args.question or question_from_last_run(path)
+    if not question:
+        die("cannot tell which question to research; pass --question \"<问题>\" or run a discussion first")
+    try:
+        research = research_lib.normalize_research(cfg.get("research"))
+    except ValueError as exc:
+        die("invalid config.research: %s" % exc)
+    if args.region:
+        research["region"] = args.region
+    pack = research_lib.build_pack(
+        question, research, path.parent,
+        queries=args.query or None,
+        engines=research_lib.split_engine_list(args.engines),
+        host_results=args.host_results,
+    )
+    if args.json:
+        print(json.dumps(pack, ensure_ascii=False, indent=2))
+        return
+    print("RESEARCH_FILE: %s" % (path.parent / "last-research.json").resolve())
+    print("RESEARCH_MD: %s" % (path.parent / "last-research.md").resolve())
+    print("items: %d" % len(pack["items"]))
+    for status in pack["engines"]:
+        suffix = " - " + status["error"] if status.get("error") else ""
+        print("  - %s: %s (%s)%s" % (status["id"], status["status"], status["count"], suffix))
+
 
 def write_stdout(text):
     """Console encodings differ (GBK on zh-CN Windows); never crash on unprintable chars."""
@@ -1175,6 +1308,16 @@ def main(argv=None):
     p_run.add_argument("--mode", choices=[MODE_TEXT, MODE_ARTIFACT, "auto"],
                        help="text = short conclusion; artifact = document/plan/report deliverable (default: config mode)")
     p_run.add_argument("--max-words", help="override the per-answer word cap for this run")
+    p_run.add_argument("--research-file", help="use a pre-built material pack instead of running research first")
+
+    p_research = sub.add_parser("research", help="detect search engines or build the pre-discussion material pack")
+    p_research.add_argument("--detect", action="store_true", help="print detected engines and readiness as JSON")
+    p_research.add_argument("--question", help="question to research (default: last-run.json question)")
+    p_research.add_argument("--query", action="append", default=[], help="query to run; repeatable (default: the question)")
+    p_research.add_argument("--engines", help="comma-separated engine ids overriding config.research.engines")
+    p_research.add_argument("--region", choices=["auto", "cn", "intl", "both"], help="override config.research.region")
+    p_research.add_argument("--host-results", help="JSON list of sources collected by the host web_search tool")
+    p_research.add_argument("--json", action="store_true", help="print the whole pack as JSON")
 
     p_review = sub.add_parser("review", help="ask every participant to confirm the draft conclusion")
     p_review.add_argument("draft", nargs="?", default="",
@@ -1209,7 +1352,9 @@ def main(argv=None):
         cmd_rounds(cfg, path, args.n)
     elif args.command == "run":
         cmd_run(cfg, path, args.question, args.json, args.rounds, args.out, args.quiet,
-                args.mode, args.max_words)
+                args.mode, args.max_words, args.research_file)
+    elif args.command == "research":
+        cmd_research(cfg, path, args)
     elif args.command == "review":
         draft = sys.stdin.read() if args.draft == "-" else args.draft
         cmd_review(cfg, path, draft, args.question, args.json, args.out, args.quiet,

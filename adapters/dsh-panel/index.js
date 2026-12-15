@@ -11,7 +11,7 @@
  * its own manifest already links into the installation, so the module is read
  * from the ASAR path the running process reports.
  */
-import { existsSync, mkdirSync, symlinkSync, watch } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, symlinkSync, watch } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -64,6 +64,24 @@ export const Config = schemaFactory === undefined ? undefined : schemaFactory.ob
     provider: schemaFactory.string().required(),
     model: schemaFactory.string().required(),
   })).default([]).description('Participant routes; each one is also authorized for subagents by the page.').volatile(),
+  researchEnabled: schemaFactory.boolean().default(false)
+    .description('Search the web before the discussion and share one sourced material pack with every participant.').volatile(),
+  researchEngines: schemaFactory.array(schemaFactory.string()).default([])
+    .description('Detected engine ids to use (host, byted, modsearch:<engine>); empty = automatic.').volatile(),
+  researchRegion: schemaFactory.union([
+    schemaFactory.const('auto'),
+    schemaFactory.const('cn'),
+    schemaFactory.const('intl'),
+    schemaFactory.const('both'),
+  ]).default('auto').description('Region preference for the pre-discussion search.').volatile(),
+  researchPerEngine: schemaFactory.number().min(1).max(10).default(3)
+    .description('Sources kept per engine.').volatile(),
+  researchTotal: schemaFactory.number().min(1).max(20).default(8)
+    .description('Total sources in the shared material pack.').volatile(),
+  researchTimeoutSeconds: schemaFactory.number().min(5).max(120).default(20)
+    .description('Timeout for one engine call, in seconds.').volatile(),
+  researchRoundExtra: schemaFactory.boolean().default(false)
+    .description('Allow one round-boundary supplemental search when a factual dispute needs it.').volatile(),
   installSkill: schemaFactory.boolean().default(true)
     .description('Link the discuss skill this package ships beside into a skills root when it is not installed yet.'),
 })
@@ -100,7 +118,16 @@ async function mirrorToSkill(values) {
     if (models[provider] === undefined) models[provider] = []
     if (!models[provider].includes(model)) models[provider].push(model)
   }
-  const next = { ...existing, rounds: values.rounds, mode: values.mode, models }
+  const research = {
+    enabled: values.research.enabled === true,
+    engines: Array.isArray(values.research.engines) ? values.research.engines : [],
+    region: values.research.region || 'auto',
+    perEngine: Number.isInteger(values.research.perEngine) ? values.research.perEngine : 3,
+    total: Number.isInteger(values.research.total) ? values.research.total : 8,
+    timeoutSeconds: Number.isInteger(values.research.timeoutSeconds) ? values.research.timeoutSeconds : 20,
+    roundExtra: values.research.roundExtra === true,
+  }
+  const next = { ...existing, rounds: values.rounds, mode: values.mode, models, research }
   await mkdir(dirname(file), { recursive: true })
   await writeFile(file, JSON.stringify(next, null, 2) + '\n', 'utf8')
   return file
@@ -185,6 +212,89 @@ function ensureSkillInstalled(ctx, enabled) {
 }
 
 /**
+ * Where a Doubao Search credential comes from: the environment first, then the
+ * byted-web-search skill's `.env`. Only presence and origin are reported.
+ * @returns {{key: string | undefined, source: string | undefined}}
+ */
+function readBytedKey() {
+  const env = process.env.WEB_SEARCH_API_KEY
+  if (typeof env === 'string' && env.trim()) return { key: env.trim(), source: 'environment' }
+  const candidates = [
+    join(homedir(), '.agents', 'skills', 'byted-web-search', '.env'),
+    join(homedir(), '.dsh', 'skills', 'byted-web-search', '.env'),
+  ]
+  for (const file of candidates) {
+    try {
+      if (!existsSync(file)) continue
+      const match = /^\s*WEB_SEARCH_API_KEY\s*=\s*(.+?)\s*$/m.exec(readFileSync(file, 'utf8'))
+      if (match) {
+        const value = match[1].trim().replace(/^["']|["']$/g, '')
+        if (value) return { key: value, source: file }
+      }
+    } catch (_error) {
+      /* try the next skills root */
+    }
+  }
+  return { key: undefined, source: undefined }
+}
+
+/**
+ * Read-only research detection for the panel: registered host web providers,
+ * the pinned search provider, and the Doubao Search credential. No network and
+ * no paid request happens here.
+ * @param ctx - Host plugin context.
+ */
+function detectResearch(ctx) {
+  const result = {
+    host: { providers: [], current: null },
+    byted: { available: false, keySource: null, reason: '' },
+  }
+  try {
+    const web = ctx.get('web')
+    const list = web !== null && typeof web === 'object' && typeof web.listProviders === 'function'
+      ? web.listProviders()
+      : undefined
+    if (list !== null && typeof list === 'object' && Array.isArray(list.search)) {
+      result.host.providers = list.search
+        .filter((provider) => provider !== null && typeof provider === 'object' && typeof provider.id === 'string')
+        .map((provider) => ({
+          id: provider.id,
+          title: typeof provider.title === 'string' && provider.title ? provider.title : provider.id,
+          description: typeof provider.description === 'string'
+            ? provider.description
+            : (provider.description !== null && typeof provider.description === 'object'
+              ? String(provider.description.en || provider.description.zh || '')
+              : ''),
+        }))
+    }
+  } catch (_error) {
+    /* the host provider listing is best effort */
+  }
+  try {
+    const settings = ctx.get('settings')
+    const rows = settings !== null && typeof settings === 'object' && typeof settings.describe === 'function'
+      ? settings.describe()
+      : undefined
+    const row = Array.isArray(rows) ? rows.find((candidate) => candidate !== null && candidate.ns === 'web') : undefined
+    const user = row !== null && row !== undefined ? row.user : undefined
+    if (user !== null && typeof user === 'object' && typeof user.searchProvider === 'string' && user.searchProvider) {
+      result.host.current = user.searchProvider
+    }
+  } catch (_error) {
+    /* the current selection is informational only */
+  }
+  const byted = readBytedKey()
+  result.byted = {
+    available: typeof byted.key === 'string',
+    keySource: byted.source || null,
+    reason: typeof byted.key === 'string'
+      ? ''
+      : 'WEB_SEARCH_API_KEY is not configured (environment or byted-web-search .env)',
+  }
+  return result
+}
+
+/**
  * Mirror saved values into the skill configuration whenever the user commits
  * them, and once at activation for a profile that already stored them.
  * @param ctx - Host plugin context.
@@ -206,6 +316,15 @@ export function apply(ctx, config) {
     rounds: readField(config.rounds, 3),
     mode: readField(config.mode, 'auto'),
     models: readField(config.models, []),
+    research: {
+      enabled: readField(config.researchEnabled, false),
+      engines: readField(config.researchEngines, []),
+      region: readField(config.researchRegion, 'auto'),
+      perEngine: readField(config.researchPerEngine, 3),
+      total: readField(config.researchTotal, 8),
+      timeoutSeconds: readField(config.researchTimeoutSeconds, 20),
+      roundExtra: readField(config.researchRoundExtra, false),
+    },
   })
   let pending
   const sync = () => {
@@ -240,4 +359,33 @@ export function apply(ctx, config) {
     return () => clearTimeout(timer)
   }, 'discuss-panel: initial mirror')
   ensureSkillInstalled(ctx, readField(config.installSkill, true))
+  // Read-only engine detection for the panel. Registered through the optional
+  // webServer service, so hosts without an HTTP surface keep working.
+  if (typeof ctx.inject === 'function') ctx.inject(['webServer'], (scope) => {
+    try {
+      const route = {
+        name: 'discuss-panel-research',
+        kind: 'exact',
+        path: '/discuss-panel/research',
+        handler: async (req, res) => {
+          const send = (status, body) => {
+            res.writeHead(status, { 'content-type': 'application/json' })
+            res.end(JSON.stringify(body))
+          }
+          if (req.method !== 'GET') {
+            res.writeHead(405).end()
+            return
+          }
+          try {
+            send(200, detectResearch(ctx))
+          } catch (error) {
+            send(500, { error: String((error && error.message) || error) })
+          }
+        },
+      }
+      scope.effect(() => scope.webServer.register(route), 'discuss-panel: research route')
+    } catch (error) {
+      log(ctx, 'warn', 'discuss-panel: could not register the research route', error)
+    }
+  })
 }

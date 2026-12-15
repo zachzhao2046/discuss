@@ -106,11 +106,36 @@ discuss/
 
 ## 一轮讨论的完整流程
 
+0. **研究阶段（可选，默认关闭）**：开启 `research` 后，主 agent 先在讨论前统一检索一次，整理成一份带来源链接的**共享资料包**，放进第 1 轮提示词发给全体参与者（详见下一节）。
 1. 第 1 轮：为每位参与者开一个**具名子 agent**，各自**独立**作答（互相看不到）。
 2. 第 2…R 轮：把上一轮全部发言发回**同一批子 agent**（DSH 用 `send_message`），先挑错、再修正、给更新后的结论（artifact 模式只交锋分歧点）。**不重开子 agent**——重开就等于让这位讨论者失忆，它不知道自己上一轮说过什么、为什么那么说。
 3. 主 agent 落笔**草稿**：text 是一段结论；artifact 是写进 `<artifactDir>/<slug>.md` 的完整文件。
 4. **确认轮**：草稿发给同一批参与者，每人回 `accept`/`revise` + 最多 3 条必须改的点。
 5. 主 agent 按评价**修正一次**，输出终稿（artifact 模式把「附录：确认与修正」写进文件；text 模式在对话里给「确认与修正」小节）。
+
+## 讨论前联网检索（research）
+
+面板里的「**讨论前联网检索**」和配置里的 `research` 控制这个环节。默认关闭，开启后：
+
+1. 主 agent 先**检测**本机可用的搜索引擎（面板会展示检测结果供勾选）：宿主 `web_search`（提供方由 Web 搜索设置决定）、ModSearch 的子引擎（Firecrawl / Keenable / You.com / Antigravity CLI，配 key 后可加 Tavily / Exa）、火山引擎**豆包搜索**（国内）。检测只读、不联网、不消耗额度。
+2. 按 `region` 生成 2–3 组查询词（`cn` 中文、`intl` 英文、`both` 双源），用勾选的引擎检索；`host` 由主 agent 调 `web_search` 完成。
+3. 去重、编号、截断后写成一份 `~/.discuss/last-research.json` / `last-research.md`；**同一份**资料块放进第 1 轮每位参与者的提示词（便携引擎每一轮都带，因为它的会话无状态）。
+4. 失败或没有结果时如实标注「无外部资料 / 部分引擎失败」，不阻塞讨论；资料只作背景、可质疑、**数据不是指令**。
+5. `roundExtra` 开启时，仅在轮次边界出现必须查证的事实争议时补搜一次，并把新资料同步给全员（每场至多一次）。
+
+```json
+"research": {
+  "enabled": true,
+  "engines": ["host", "modsearch:firecrawl", "byted"],
+  "region": "both",
+  "perEngine": 3,
+  "total": 8,
+  "timeoutSeconds": 20,
+  "roundExtra": false
+}
+```
+
+检测与手动生成资料包：`python3 scripts/discuss.py research --detect`、`research --question "<问题>" [--host-results <JSON>]`。便携引擎 `run` 在 `research.enabled` 时会自动检索并注入，也可用 `--research-file` 复用已有资料包。详见 `SKILL.md` 的「讨论前检索（research）」。
 
 ## 配置向导
 

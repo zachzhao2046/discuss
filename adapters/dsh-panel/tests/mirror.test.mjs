@@ -53,6 +53,13 @@ const config = {
   rounds: ref(2),
   mode: ref('text'),
   models: ref([{ provider: 'openai', model: 'gpt-6.1-sol' }, { provider: 'minimax-cn', model: 'MiniMax-M3.1-Flash' }]),
+  researchEnabled: ref(true),
+  researchEngines: ref(['modsearch:firecrawl', 'byted']),
+  researchRegion: ref('both'),
+  researchPerEngine: ref(2),
+  researchTotal: ref(6),
+  researchTimeoutSeconds: ref(15),
+  researchRoundExtra: ref(true),
 }
 
 mod.apply(ctx, config)
@@ -74,5 +81,14 @@ console.log('models mirrored:', JSON.stringify(after.models))
 console.log('providers preserved:', after.providers !== undefined && after.providers['arkcli-agent-plan'] !== undefined)
 console.log('artifactDir preserved:', after.artifactDir === './docs')
 console.log('no target written:', after.target === undefined)
+console.log('research mirrored:', JSON.stringify(after.research))
+console.log('research fields mirrored:', after.research !== undefined
+  && after.research.enabled === true
+  && JSON.stringify(after.research.engines) === JSON.stringify(['modsearch:firecrawl', 'byted'])
+  && after.research.region === 'both'
+  && after.research.perEngine === 2
+  && after.research.total === 6
+  && after.research.timeoutSeconds === 15
+  && after.research.roundExtra === true)
 
 for (const off of cleanups) off()

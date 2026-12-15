@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     /** The package name the Plugins page compares against when drawing row actions. */
     const PACKAGE_NAME = 'dsh-discuss'
     /** Shown on this bundle's page; keep in step with package.json. */
-    const VERSION = '1.0.7'
+    const VERSION = '1.1.0'
 
     const DICTS = {
       zh: {
@@ -63,6 +63,31 @@ window.__ModuleLoader__.load({
         updating: (version) => `正在更新到 v${version}…`,
         updateInstalled: (version) => `已安装 v${version}，重启应用后生效。`,
         updateFailed: (message) => `更新失败：${message}`,
+        research: '讨论前联网检索',
+        researchHint: '讨论开始前，主 agent 先按下面的选择统一检索一次，整理成一份带来源链接的共享资料包发给全体参与者。默认关闭；这里的设置会镜像到 ~/.discuss/config.json。',
+        researchEnabled: '启用讨论前联网检索',
+        researchDetect: '正在检测可用的搜索引擎…',
+        researchNoEngines: '没有检测到可用的搜索引擎；启用后仍可用宿主 web_search。',
+        researchEngines: '搜索引擎（已检测，勾选要用的）',
+        researchNoneChecked: '未勾选 = 自动（宿主 web_search；便携引擎用 ModSearch / 豆包）',
+        researchRegion: '检索侧重',
+        researchRegionAuto: '自动',
+        researchRegionCn: '国内',
+        researchRegionIntl: '国外',
+        researchRegionBoth: '双源',
+        researchPerEngine: '每个引擎最多',
+        researchTotal: '资料包最多',
+        researchTimeout: '单次超时（秒）',
+        researchRoundExtra: '允许轮间补充检索（每场至多 1 次）',
+        researchHostCurrent: '宿主当前提供方',
+        researchTagFollow: '跟随宿主',
+        researchTagCn: '国内',
+        researchTagIntl: '国外',
+        researchReady: '就绪',
+        researchUnit: '条',
+        researchHostRegistered: (ids) => `宿主已注册：${ids}`,
+        researchBytedMissing: (reason) => `豆包搜索不可用：${reason}`,
+        researchNotReady: (ids) => `ModSearch 未就绪引擎：${ids}`,
       },
       en: {
         panel: 'Round table',
@@ -110,6 +135,31 @@ window.__ModuleLoader__.load({
         updating: (version) => `Updating to v${version}…`,
         updateInstalled: (version) => `v${version} installed; restart the app to apply.`,
         updateFailed: (message) => `Update failed: ${message}`,
+        research: 'Pre-discussion web research',
+        researchHint: 'Before the discussion starts, the main agent searches once with the options below and hands every participant one shared, sourced material pack. Off by default; these settings are mirrored to ~/.discuss/config.json.',
+        researchEnabled: 'Enable pre-discussion web research',
+        researchDetect: 'Detecting available search engines…',
+        researchNoEngines: 'No search engine was detected; the host web_search still remains available.',
+        researchEngines: 'Search engines (detected; check the ones to use)',
+        researchNoneChecked: 'Nothing checked = automatic (host web_search; the portable engine uses ModSearch / Doubao)',
+        researchRegion: 'Region focus',
+        researchRegionAuto: 'Auto',
+        researchRegionCn: 'Domestic',
+        researchRegionIntl: 'International',
+        researchRegionBoth: 'Both',
+        researchPerEngine: 'Per engine',
+        researchTotal: 'Pack size',
+        researchTimeout: 'Timeout (s)',
+        researchRoundExtra: 'Allow one round-boundary supplemental search',
+        researchHostCurrent: 'Current host provider',
+        researchTagFollow: 'Host',
+        researchTagCn: 'CN',
+        researchTagIntl: 'INTL',
+        researchReady: 'ready',
+        researchUnit: 'items',
+        researchHostRegistered: (ids) => `Host providers: ${ids}`,
+        researchBytedMissing: (reason) => `Doubao Search unavailable: ${reason}`,
+        researchNotReady: (ids) => `ModSearch engines not ready: ${ids}`,
       },
     }
 
@@ -255,6 +305,15 @@ window.__ModuleLoader__.load({
       return Array.isArray(value) ? value.filter(route => route !== null && typeof route === 'object') : []
     }
 
+    function researchRegion(value) {
+      return value === 'cn' || value === 'intl' || value === 'both' ? value : 'auto'
+    }
+
+    function integerOr(value, fallback, low, high) {
+      if (!Number.isInteger(value)) return fallback
+      return Math.min(high, Math.max(low, value))
+    }
+
     function format(template, count) {
       return typeof template === 'function' ? template(count) : String(template).replace('${n}', String(count))
     }
@@ -318,7 +377,7 @@ window.__ModuleLoader__.load({
       return snapshot
     }
 
-    function DiscussPage({ t, form, subagentForm, loadCatalog, checkUpdate, runUpdate }) {
+    function DiscussPage({ t, form, subagentForm, loadCatalog, checkUpdate, runUpdate, detectResearch }) {
       const snapshot = useFormSnapshot(form)
       const subSnapshot = useFormSnapshot(subagentForm)
 
@@ -365,6 +424,29 @@ window.__ModuleLoader__.load({
       }, [appUpdate, runUpdate])
 
       const [draft, setDraft] = useState(null)
+      const [detected, setDetected] = useState({ status: 'loading', engines: [], notes: [] })
+      useEffect(() => {
+        let cancelled = false
+        if (typeof detectResearch !== 'function') {
+          setDetected({ status: 'ready', engines: [], notes: [] })
+          return undefined
+        }
+        Promise.resolve(detectResearch())
+          .then((result) => {
+            if (cancelled) return
+            setDetected({
+              status: 'ready',
+              engines: (result && Array.isArray(result.engines)) ? result.engines : [],
+              notes: (result && Array.isArray(result.notes)) ? result.notes : [],
+            })
+          })
+          .catch((error) => {
+            if (cancelled) return
+            setDetected({ status: 'failed', engines: [], notes: [String((error && error.message) || error)] })
+          })
+        return () => { cancelled = true }
+      }, [detectResearch])
+
       useEffect(() => {
         if (!ready) return
         setDraft((previous) => {
@@ -374,6 +456,13 @@ window.__ModuleLoader__.load({
             rounds: Number.isInteger(value.rounds) ? value.rounds : 3,
             mode: value.mode === 'text' || value.mode === 'artifact' ? value.mode : 'auto',
             models: new Set(routesOf(value.models).map(routeKey)),
+            rEnabled: value.researchEnabled === true,
+            rEngines: new Set(Array.isArray(value.researchEngines) ? value.researchEngines : []),
+            rRegion: researchRegion(value.researchRegion),
+            rPerEngine: integerOr(value.researchPerEngine, 3, 1, 10),
+            rTotal: integerOr(value.researchTotal, 8, 1, 20),
+            rTimeout: integerOr(value.researchTimeoutSeconds, 20, 5, 120),
+            rRoundExtra: value.researchRoundExtra === true,
           }
         })
       }, [ready, snapshot.value])
@@ -384,6 +473,13 @@ window.__ModuleLoader__.load({
           rounds: Number.isInteger(value.rounds) ? value.rounds : 3,
           mode: value.mode === 'text' || value.mode === 'artifact' ? value.mode : 'auto',
           models: new Set(routesOf(value.models).map(routeKey)),
+          rEnabled: value.researchEnabled === true,
+          rEngines: new Set(Array.isArray(value.researchEngines) ? value.researchEngines : []),
+          rRegion: researchRegion(value.researchRegion),
+          rPerEngine: integerOr(value.researchPerEngine, 3, 1, 10),
+          rTotal: integerOr(value.researchTotal, 8, 1, 20),
+          rTimeout: integerOr(value.researchTimeoutSeconds, 20, 5, 120),
+          rRoundExtra: value.researchRoundExtra === true,
         }
       }, [snapshot.value])
 
@@ -392,6 +488,14 @@ window.__ModuleLoader__.load({
         if (draft.mode !== current.mode) return true
         if (draft.models.size !== current.models.size) return true
         for (const key of draft.models) if (!current.models.has(key)) return true
+        if (draft.rEnabled !== current.rEnabled) return true
+        if (draft.rRegion !== current.rRegion) return true
+        if (draft.rPerEngine !== current.rPerEngine) return true
+        if (draft.rTotal !== current.rTotal) return true
+        if (draft.rTimeout !== current.rTimeout) return true
+        if (draft.rRoundExtra !== current.rRoundExtra) return true
+        if (draft.rEngines.size !== current.rEngines.size) return true
+        for (const key of draft.rEngines) if (!current.rEngines.has(key)) return true
         return false
       })()
 
@@ -439,6 +543,17 @@ window.__ModuleLoader__.load({
         setFeedback(null)
       }, [])
 
+      const toggleEngine = useCallback((id) => {
+        setDraft((previous) => {
+          if (previous === null) return previous
+          const engines = new Set(previous.rEngines)
+          if (engines.has(id)) engines.delete(id)
+          else engines.add(id)
+          return { ...previous, rEngines: engines }
+        })
+        setFeedback(null)
+      }, [])
+
       const onSave = useCallback(async () => {
         if (!writable || draft === null || saving) return
         setSaving(true)
@@ -452,6 +567,13 @@ window.__ModuleLoader__.load({
           { op: 'set', path: ['rounds'], value: draft.rounds },
           { op: 'set', path: ['mode'], value: draft.mode },
           { op: 'set', path: ['models'], value: routes },
+          { op: 'set', path: ['researchEnabled'], value: draft.rEnabled },
+          { op: 'set', path: ['researchEngines'], value: [...draft.rEngines] },
+          { op: 'set', path: ['researchRegion'], value: draft.rRegion },
+          { op: 'set', path: ['researchPerEngine'], value: draft.rPerEngine },
+          { op: 'set', path: ['researchTotal'], value: draft.rTotal },
+          { op: 'set', path: ['researchTimeoutSeconds'], value: draft.rTimeout },
+          { op: 'set', path: ['researchRoundExtra'], value: draft.rRoundExtra },
         ], snapshot.revision)
         setSaving(false)
         if (!authorized || !stored) {
@@ -475,7 +597,20 @@ window.__ModuleLoader__.load({
           models[route.provider].push(route.model)
         }
         const value = draft === null ? current : draft
-        return JSON.stringify({ rounds: value.rounds, mode: value.mode, models }, null, 2)
+        return JSON.stringify({
+          rounds: value.rounds,
+          mode: value.mode,
+          models,
+          research: {
+            enabled: value.rEnabled,
+            engines: [...value.rEngines],
+            region: value.rRegion,
+            perEngine: value.rPerEngine,
+            total: value.rTotal,
+            timeoutSeconds: value.rTimeout,
+            roundExtra: value.rRoundExtra,
+          },
+        }, null, 2)
       }, [current, draft, selection])
 
       const onCopy = useCallback(async () => {
@@ -611,6 +746,91 @@ window.__ModuleLoader__.load({
             )),
           ),
 
+          h('section', { style: S.card },
+            h('h2', { style: S.cardTitle }, t('research')),
+            h('p', { style: S.cardHint }, t('researchHint')),
+            h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' } },
+              h('input', {
+                type: 'checkbox',
+                checked: values.rEnabled,
+                disabled: !writable,
+                onChange: (event) => { update({ rEnabled: event.target.checked }) },
+              }),
+              h('span', { style: { fontSize: 13 } }, t('researchEnabled'))),
+            values.rEnabled ? h('div', { style: { marginTop: 12 } },
+              h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)', marginBottom: 6 } }, t('researchEngines')),
+              detected.status === 'loading' ? h('p', { style: S.hint }, t('researchDetect')) : null,
+              detected.status === 'ready' && detected.engines.length === 0
+                ? h('p', { style: S.hint }, t('researchNoEngines'))
+                : null,
+              detected.engines.map((engine) => {
+                const checked = values.rEngines.has(engine.id)
+                const tag = engine.region === 'cn'
+                  ? t('researchTagCn')
+                  : engine.region === 'intl' ? t('researchTagIntl') : t('researchTagFollow')
+                return h('label', {
+                  key: engine.id,
+                  style: { display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', cursor: 'pointer', flexWrap: 'wrap' },
+                },
+                h('input', {
+                  type: 'checkbox',
+                  checked,
+                  disabled: !writable,
+                  onChange: () => { toggleEngine(engine.id) },
+                }),
+                h('span', { style: { fontSize: 13 } }, engine.label),
+                h('span', { style: S.badge }, tag),
+                engine.note ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, engine.note) : null)
+              }),
+              h('p', { style: { ...S.hint, marginLeft: 0, marginTop: 6 } }, t('researchNoneChecked')),
+              detected.notes.map((note, index) => h('p', { key: 'dsp-note-' + index, style: { ...S.hint, marginLeft: 0, marginTop: 2 } }, note)),
+              h('div', { style: { display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 12 } },
+                h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+                  h('span', { style: S.label }, t('researchRegion')),
+                  h('div', { style: S.segment, role: 'group' },
+                    [['auto', t('researchRegionAuto')], ['cn', t('researchRegionCn')], ['intl', t('researchRegionIntl')], ['both', t('researchRegionBoth')]].map(([value, label]) =>
+                      h('button', {
+                        key: value,
+                        type: 'button',
+                        'aria-pressed': values.rRegion === value,
+                        style: S.segmentItem(values.rRegion === value),
+                        onClick: () => { update({ rRegion: value }) },
+                      }, label)))),
+                h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+                  h('label', { style: S.label, htmlFor: 'dsp-r-per' }, t('researchPerEngine')),
+                  h('input', {
+                    id: 'dsp-r-per', type: 'number', min: 1, max: 10, step: 1,
+                    style: { ...S.input, width: 96 },
+                    value: values.rPerEngine,
+                    onChange: (event) => { update({ rPerEngine: integerOr(Number(event.target.value), 3, 1, 10) }) },
+                  })),
+                h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+                  h('label', { style: S.label, htmlFor: 'dsp-r-total' }, t('researchTotal')),
+                  h('input', {
+                    id: 'dsp-r-total', type: 'number', min: 1, max: 20, step: 1,
+                    style: { ...S.input, width: 96 },
+                    value: values.rTotal,
+                    onChange: (event) => { update({ rTotal: integerOr(Number(event.target.value), 8, 1, 20) }) },
+                  })),
+                h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+                  h('label', { style: S.label, htmlFor: 'dsp-r-timeout' }, t('researchTimeout')),
+                  h('input', {
+                    id: 'dsp-r-timeout', type: 'number', min: 5, max: 120, step: 5,
+                    style: { ...S.input, width: 96 },
+                    value: values.rTimeout,
+                    onChange: (event) => { update({ rTimeout: integerOr(Number(event.target.value), 20, 5, 120) }) },
+                  }))),
+              h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, cursor: 'pointer' } },
+                h('input', {
+                  type: 'checkbox',
+                  checked: values.rRoundExtra,
+                  disabled: !writable,
+                  onChange: (event) => { update({ rRoundExtra: event.target.checked }) },
+                }),
+                h('span', { style: { fontSize: 13 } }, t('researchRoundExtra'))),
+            ) : null,
+          ),
+
           h('div', { style: S.notice },
             h('strong', null, t('nextSteps')),
             h('div', null, t('step1')),
@@ -666,7 +886,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'remote', 'remote.models', 'remote.pluginManager', 'configForms', 'layout'],
+      inject: ['slots', 'locale', 'remote', 'remote.models', 'remote.pluginManager', 'remote.web', 'configForms', 'layout'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, DICTS), 'discuss-panel: dictionaries')
         const form = ctx.configForms.get(PANEL_ID)
@@ -708,6 +928,85 @@ window.__ModuleLoader__.load({
             const answer = await manager.updateBundle(PACKAGE_NAME, target.to, options)
             if (!answer || answer.ok !== true) return { ok: false, message: describeFailure(answer) }
             return { ok: true, result: answer.value }
+          },
+          // Read-only engine detection for the research section: registered host
+          // providers, the pinned host provider, ready ModSearch engines, and
+          // whether the Doubao Search credential is configured.
+          detectResearch: async () => {
+            const notes = []
+            let host = { providers: [], current: null }
+            let byted = { available: false, reason: '' }
+            try {
+              const response = await fetch('/discuss-panel/research')
+              if (response && response.ok) {
+                const body = await response.json()
+                if (body !== null && typeof body === 'object') {
+                  if (body.host !== null && typeof body.host === 'object') host = body.host
+                  if (body.byted !== null && typeof body.byted === 'object') byted = body.byted
+                }
+              }
+            } catch (error) {
+              notes.push('检测接口：' + String((error && error.message) || error))
+            }
+            if (!Array.isArray(host.providers) || host.providers.length === 0) {
+              try {
+                const web = ctx.remote.web
+                if (web !== null && typeof web === 'object' && typeof web.listProviders === 'function') {
+                  const answer = await web.listProviders()
+                  if (answer && answer.ok === true && answer.value && Array.isArray(answer.value.search)) {
+                    host = {
+                      ...host,
+                      providers: answer.value.search
+                        .filter((provider) => provider !== null && typeof provider === 'object')
+                        .map((provider) => ({ id: provider.id, title: provider.title || provider.id })),
+                    }
+                  }
+                }
+              } catch (_error) {
+                /* the fallback is best effort */
+              }
+            }
+            let readiness = []
+            try {
+              const response = await fetch('/modsearch/config?doctor=1')
+              if (response && response.ok) {
+                const body = await response.json()
+                if (body !== null && typeof body === 'object' && Array.isArray(body.readiness)) readiness = body.readiness
+              }
+            } catch (_error) {
+              /* ModSearch is optional */
+            }
+            const engines = []
+            if ((Array.isArray(host.providers) && host.providers.length > 0) || host.current) {
+              const current = host.current ? ' · ' + host.current : ''
+              const registered = (host.providers || []).map((provider) => provider.id).filter(Boolean).join(', ')
+              engines.push({ id: 'host', label: '宿主 web_search' + current, region: 'follow', note: registered, available: true })
+            }
+            const names = {
+              firecrawl: 'Firecrawl', keenable: 'Keenable', youcom: 'You.com',
+              'antigravity-cli': 'Antigravity CLI', tavily: 'Tavily', exa: 'Exa',
+            }
+            const seen = new Set()
+            const notReady = []
+            for (const item of readiness) {
+              if (item === null || typeof item !== 'object') continue
+              const name = String(item.engine || '')
+              if (!name) continue
+              if (item.ready === true) {
+                if (seen.has(name)) continue
+                seen.add(name)
+                engines.push({ id: 'modsearch:' + name, label: names[name] || name, region: 'intl', note: 'ModSearch', available: true })
+              } else if (names[name]) {
+                notReady.push(names[name])
+              }
+            }
+            if (byted && byted.available === true) {
+              engines.push({ id: 'byted', label: '豆包搜索', region: 'cn', note: '火山引擎 · 国内', available: true })
+            } else {
+              notes.push('豆包搜索：' + (byted && byted.reason ? String(byted.reason) : '未检测到 WEB_SEARCH_API_KEY'))
+            }
+            if (notReady.length > 0) notes.push('ModSearch 未就绪：' + notReady.join('、'))
+            return { engines, notes }
           },
         })
         ctx.slots.inject('main', () => ctx.slots.register({
