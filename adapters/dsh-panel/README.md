@@ -54,6 +54,19 @@ After installing, refresh the window (**Ctrl+R**) and open a new session; the si
 
 **Do not switch a linked install to the registry one in place.** In the DSH build this was verified against (0.2.2-rc.5), installing a bundle from a local directory creates a `link:` dependency, and the next *install by package name* — after removing the link — **empties that local directory**: all of its files are deleted, not just the link. Reproduced twice. Keep the checkout committed (or copy it elsewhere) before switching, and restore with `git checkout -- adapters/dsh-panel` if it happens.
 
+## Updating when DS Bot's plugin consent is enabled
+
+If the profile also runs **DS Bot**, it fingerprint-checks every plugin bundle and disables one whose content changed since it was approved:
+
+```
+ds-bot: disabling plugin bundle dsh-discuss in the profile: its content changed since it was approved.
+It will not run at the next startup; approve it again in Settings → Plugins to re-enable.
+```
+
+That is DS Bot's supply-chain consent, not a defect of this bundle, and it fires on **every version upgrade**. After installing a new version, approve `dsh-discuss` once in DS Bot's plugin page (the card reads **需要重新批准 / Approval needed**). The bundle stays stopped until that click, so the sidebar entry and the panel do not appear.
+
+The diagnostic lands in `~/.dsh/bot/logs/diagnostics.jsonl`, and the recorded fingerprints are in `~/.dsh/bot/state.json` under `plugins.consent`.
+
 ## How the mirror works
 
 The Host half declares a volatile `Config` (rounds, mode, models) and watches the profile
