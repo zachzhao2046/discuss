@@ -10,6 +10,11 @@ process.env.DSH_INSTALL_DIR = 'D:/Programs/DeepSeekdHarness/resources/app.asar/d
 
 const mod = await import('file:///C:/Users/edwin/.agents/skills/discuss/adapters/dsh-panel/index.js')
 console.log('Config schema:', typeof mod.Config)
+if (mod.Config === undefined) {
+  console.log('SKIP: reading the schema factory needs the DSH runtime; run this test with')
+  console.log('      ELECTRON_RUN_AS_NODE=1 "<dsh executable>" --test tests/install-skill.test.mjs')
+  process.exit(0)
+}
 
 const ref = (value) => ({ get: () => value })
 const settings = { documentPath: join(scratch, 'cordis.patch.yml'), describe: () => [] }

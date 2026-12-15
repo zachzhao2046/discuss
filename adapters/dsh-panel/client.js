@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     /** The package name the Plugins page compares against when drawing row actions. */
     const PACKAGE_NAME = 'dsh-discuss'
     /** Shown on this bundle's page; keep in step with package.json. */
-    const VERSION = '1.0.2'
+    const VERSION = '1.0.3'
 
     const DICTS = {
       zh: {
@@ -560,8 +560,28 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * The live model catalogue moved between DSH versions: 0.3 answers
+     * `remote.models.catalog()`, 0.2 answered `remote.session.modelCatalog()`.
+     * Resolve the one this running host serves instead of binding to one name,
+     * so the panel keeps working across upgrades.
+     */
+    function catalogLoader(remote) {
+      if (remote !== null && typeof remote === 'object') {
+        const models = remote.models
+        if (models !== null && typeof models === 'object' && typeof models.catalog === 'function') {
+          return () => models.catalog()
+        }
+        const session = remote.session
+        if (session !== null && typeof session === 'object' && typeof session.modelCatalog === 'function') {
+          return () => session.modelCatalog()
+        }
+      }
+      return undefined
+    }
+
     return {
-      inject: ['slots', 'locale', 'remote', 'remote.session', 'configForms', 'layout', 'remoteAccess'],
+      inject: ['slots', 'locale', 'remote', 'configForms', 'layout'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, DICTS), 'discuss-panel: dictionaries')
         const form = ctx.configForms.get(PANEL_ID)
@@ -569,43 +589,45 @@ window.__ModuleLoader__.load({
         const face = () => ({
           form,
           subagentForm,
-          loadCatalog: () => ctx.remote.session.modelCatalog(),
+          loadCatalog: async () => {
+            const load = catalogLoader(ctx.remote)
+            if (load === undefined) throw new Error('this DSH build serves no model catalogue')
+            return load()
+          },
         })
-        ctx.remoteAccess.whenAccess('session/modelCatalog', function* () {
-          yield ctx.slots.inject('main', () => ctx.slots.register({
-            name: 'main',
-            key: PANEL_ID,
-            locale: NS,
-            inject: face,
-          }, DiscussPage))
-          yield ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-            name: 'sidebar.panellist',
-            id: PANEL_ID,
-            order: 5,
-            locale: NS,
-            label: () => ctx.locale.bind(NS)('panel'),
-          }, DiscussIcon))
-          // This bundle's own page in Plugins: a shortcut to the panel, and the
-          // version it implements. The registry-driven "update to X" button is
-          // absent on purpose: this package is a local link, not a published one.
-          yield ctx.slots.inject('plugins.detail.actions', () => ctx.slots.register({
-            name: 'plugins.detail.actions',
-            id: 'discuss-panel-open',
-            order: 20,
-            locale: NS,
-            inject: () => ({
-              packageName: PACKAGE_NAME,
-              onOpen: () => { ctx.layout.selectPanel(PANEL_ID) },
-            }),
-          }, OpenPanelAction))
-          yield ctx.slots.inject('plugins.detail.badge', () => ctx.slots.register({
-            name: 'plugins.detail.badge',
-            id: 'discuss-panel-version',
-            order: 20,
-            locale: NS,
-            inject: () => ({ packageName: PACKAGE_NAME }),
-          }, VersionBadge))
-        })
+        ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main',
+          key: PANEL_ID,
+          locale: NS,
+          inject: face,
+        }, DiscussPage))
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist',
+          id: PANEL_ID,
+          order: 5,
+          locale: NS,
+          label: () => ctx.locale.bind(NS)('panel'),
+        }, DiscussIcon))
+        // This bundle's own page in Plugins: a shortcut to the panel, and the
+        // version it implements. The registry-driven "update to X" button is
+        // drawn by the Plugins page itself from the npm registry.
+        ctx.slots.inject('plugins.detail.actions', () => ctx.slots.register({
+          name: 'plugins.detail.actions',
+          id: 'discuss-panel-open',
+          order: 20,
+          locale: NS,
+          inject: () => ({
+            packageName: PACKAGE_NAME,
+            onOpen: () => { ctx.layout.selectPanel(PANEL_ID) },
+          }),
+        }, OpenPanelAction))
+        ctx.slots.inject('plugins.detail.badge', () => ctx.slots.register({
+          name: 'plugins.detail.badge',
+          id: 'discuss-panel-version',
+          order: 20,
+          locale: NS,
+          inject: () => ({ packageName: PACKAGE_NAME }),
+        }, VersionBadge))
       },
     }
   },

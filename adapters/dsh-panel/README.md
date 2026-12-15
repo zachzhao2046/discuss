@@ -72,7 +72,18 @@ Host half stays inert and the page reports that the settings namespace is unavai
 - The mirror writes `rounds`, `mode`, and `models`; other discussion fields are preserved from the existing file rather than surfaced in the UI.
 - Providers that fail to load are reported and omitted; the rest of the catalogue still renders.
 - **No "update to X" button**: the Plugins page derives that button from the npm registry, and this bundle is installed as a local directory link. Publishing the package (under this name, which is currently unclaimed on npm) makes the button appear automatically once a newer version is out.
-- Verified against the packaged Windows Desktop build.
+- Verified against the packaged Windows Desktop build on DSH 0.2.2-rc.5 and 0.3.0-rc.2. The live model catalogue moved from `remote.session.modelCatalog()` to `remote.models.catalog()` in 0.3; the panel resolves whichever namespace the running host serves, so the same build works on both.
+
+## Tests
+
+`npm test` runs the two suite files under plain Node; they skip themselves when the DSH installation's schema factory cannot be read from inside `app.asar`. Run them against the real runtime instead:
+
+```powershell
+$env:ELECTRON_RUN_AS_NODE = '1'
+& $env:DSH_NODE_EXECUTABLE --test tests/mirror.test.mjs tests/install-skill.test.mjs
+```
+
+`mirror.test.mjs` covers the `~/.discuss/config.json` mirror (including "never write before the first save" and preservation of `providers`/`artifactDir`); `install-skill.test.mjs` covers the skill link, idempotence and the `installSkill: false` opt-out.
 
 ## Releasing
 

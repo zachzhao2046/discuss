@@ -1,6 +1,10 @@
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const packageDir = resolve(here, '..')
 
 const scratch = await mkdtemp(join(tmpdir(), 'discuss-panel-mirror-'))
 const profile = join(scratch, 'profile')
@@ -9,7 +13,10 @@ await writeFile(join(profile, 'cordis.patch.yml'), '- id: discuss-panel\n  name:
 
 process.env.USERPROFILE = scratch
 process.env.HOME = scratch
-process.env.DSH_INSTALL_DIR = 'D:/Programs/DeepSeekdHarness/resources/app.asar/dsh/node_modules/@deepseek-ai/dsh'
+// Read the schema factory from whatever DSH runs this test, when one is
+// reported; the packaged Desktop default keeps it runnable without setup.
+process.env.DSH_INSTALL_DIR = process.env.DSH_INSTALL_DIR
+  || 'D:/Programs/DeepSeekdHarness/resources/app.asar/dsh/node_modules/@deepseek-ai/dsh'
 
 // Pre-existing skill config: providers and artifactDir must survive the mirror.
 const skillDir = join(scratch, '.discuss')
@@ -22,11 +29,12 @@ await writeFile(join(skillDir, 'config.json'), JSON.stringify({
   models: { openai: ['old-model'] },
 }, null, 2) + '\n', 'utf8')
 
-const mod = await import('file:///C:/Users/edwin/projects/dsh-discuss/index.js')
-console.log('Config schema:', typeof mod.Config, mod.Config === undefined ? '(missing)' : '')
+const mod = await import(pathToFileURL(join(packageDir, 'index.js')).href)
+console.log('Config schema:', typeof mod.Config)
 if (mod.Config === undefined) {
-  console.log('schema factory not resolvable; mirror disabled')
-  process.exit(1)
+  console.log('SKIP: reading the schema factory needs the DSH runtime; run this test with')
+  console.log('      ELECTRON_RUN_AS_NODE=1 "<dsh executable>" --test tests/mirror.test.mjs')
+  process.exit(0)
 }
 
 const ref = (value) => ({ get: () => value })

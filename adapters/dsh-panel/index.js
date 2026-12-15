@@ -142,6 +142,27 @@ function skillRoot() {
 }
 
 /**
+ * Report a diagnostic without assuming which logger shape the host provides:
+ * `ctx.logger.info`/`warn` exist on some builds and not others, and a thrown
+ * logging call must never abort the work it was describing.
+ * @param ctx - plugin context.
+ * @param level - 'info' or 'warn'.
+ * @param message - one-line message.
+ * @param detail - optional extra value appended to the message.
+ */
+function log(ctx, level, message, detail) {
+  const logger = ctx?.logger
+  const write = logger !== null && typeof logger === 'object' ? logger[level] : undefined
+  if (typeof write !== 'function') return
+  try {
+    if (detail === undefined) write.call(logger, message)
+    else write.call(logger, message + ' ' + String(detail))
+  } catch (_error) {
+    /* logging is best-effort */
+  }
+}
+
+/**
  * Install the shipped skill once, as a link so later skill updates apply.
  * An existing entry is never replaced: a found installation wins.
  * @param ctx - plugin context, for logging.
@@ -157,9 +178,9 @@ function ensureSkillInstalled(ctx, enabled) {
   try {
     mkdirSync(root, { recursive: true })
     symlinkSync(source, target, process.platform === 'win32' ? 'junction' : 'dir')
-    ctx.logger?.info('discuss-panel: linked the discuss skill at %s', target)
+    log(ctx, 'info', 'discuss-panel: linked the discuss skill at ' + target)
   } catch (error) {
-    ctx.logger?.warn('discuss-panel: could not link the discuss skill into %s', root, error)
+    log(ctx, 'warn', 'discuss-panel: could not link the discuss skill into ' + root, error)
   }
 }
 
@@ -190,7 +211,7 @@ export function apply(ctx, config) {
   const sync = () => {
     if (!settled()) return
     void mirrorToSkill(values()).catch((error) => {
-      ctx.logger?.warn('discuss-panel: could not write the skill configuration', error)
+      log(ctx, 'warn', 'discuss-panel: could not write the skill configuration', error)
     })
   }
   const schedule = () => {
@@ -210,7 +231,7 @@ export function apply(ctx, config) {
       watcher.unref?.()
       ctx.effect(() => () => { watcher.close() }, 'discuss-panel: skill config mirror')
     } catch (error) {
-      ctx.logger?.warn('discuss-panel: cannot watch the profile patch', error)
+      log(ctx, 'warn', 'discuss-panel: cannot watch the profile patch', error)
     }
   }
   ctx.effect(() => {
