@@ -84,11 +84,12 @@ Host half stays inert and the page reports that the settings namespace is unavai
 
 - The mirror writes `rounds`, `mode`, and `models`; other discussion fields are preserved from the existing file rather than surfaced in the UI.
 - Providers that fail to load are reported and omitted; the rest of the catalogue still renders.
-- **Update button follows the install source**: the Plugins page derives an "update to X" button from the npm registry. A registry install gets it automatically; a local-directory link does not.
+- **Update button follows the install source**: the Plugins page derives an "update to X" button from the npm registry, and the panel header offers the same update when a newer stable version is published. A local-directory link is not updatable and shows neither; the in-panel update also needs the plugin manager and takes effect after a restart.
 - Requires DSH 0.3+. Verified against the packaged Windows Desktop build on DSH 0.3.0-rc.2. The page injects `remote.models` and reads `remote.models.catalog()`, the same namespace and call the Subagent settings page uses.
 
 ## Changes
 
+- **1.0.6** — The panel header checks the npm registry through the plugin manager and offers an **Update to vX** button when a newer stable version exists; the running version is shown beside the title.
 - **1.0.5** — Documentation: correct the reload instructions for the packaged Desktop build (no page-reload shortcut; restart the app or F12 → `location.reload()`), and describe how the update button follows the install source.
 - **1.0.4** — Inject `remote.models` so `remote.models.catalog()` is reachable on DSH 0.3; show the underlying catalogue error in the panel; require DSH 0.3+.
 - **1.0.3** — Read the model catalogue on DSH 0.3; tolerate the logger shape; skip tests that need the DSH runtime; register slots directly.

@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     /** The package name the Plugins page compares against when drawing row actions. */
     const PACKAGE_NAME = 'dsh-discuss'
     /** Shown on this bundle's page; keep in step with package.json. */
-    const VERSION = '1.0.5'
+    const VERSION = '1.0.6'
 
     const DICTS = {
       zh: {
@@ -56,6 +56,13 @@ window.__ModuleLoader__.load({
         dirty: '有未保存的改动',
         upToDate: '与宿主配置一致',
         unavailablePanel: '宿主未提供本插件的设置命名空间，插件无法读写讨论配置。',
+        updateTo: (version) => `更新到 v${version}`,
+        updateConfirm: (version) => `安装 v${version}？更新期间面板可能短暂消失。`,
+        updateNow: '更新',
+        cancel: '取消',
+        updating: (version) => `正在更新到 v${version}…`,
+        updateInstalled: (version) => `已安装 v${version}，重启应用后生效。`,
+        updateFailed: (message) => `更新失败：${message}`,
       },
       en: {
         panel: 'Round table',
@@ -96,6 +103,13 @@ window.__ModuleLoader__.load({
         dirty: 'Unsaved changes',
         upToDate: 'In sync with the host',
         unavailablePanel: 'The host does not serve this plugin\'s settings namespace, so the page cannot read or write the discussion configuration.',
+        updateTo: (version) => `Update to v${version}`,
+        updateConfirm: (version) => `Install v${version}? The panel may briefly disappear during the update.`,
+        updateNow: 'Update',
+        cancel: 'Cancel',
+        updating: (version) => `Updating to v${version}…`,
+        updateInstalled: (version) => `v${version} installed; restart the app to apply.`,
+        updateFailed: (message) => `Update failed: ${message}`,
       },
     }
 
@@ -304,12 +318,51 @@ window.__ModuleLoader__.load({
       return snapshot
     }
 
-    function DiscussPage({ t, form, subagentForm, loadCatalog }) {
+    function DiscussPage({ t, form, subagentForm, loadCatalog, checkUpdate, runUpdate }) {
       const snapshot = useFormSnapshot(form)
       const subSnapshot = useFormSnapshot(subagentForm)
 
       const ready = snapshot.status === 'ready'
       const writable = ready && subSnapshot.status === 'ready'
+
+      const [appUpdate, setAppUpdate] = useState({ phase: 'idle' })
+      useEffect(() => {
+        let cancelled = false
+        if (typeof checkUpdate !== 'function') return undefined
+        Promise.resolve(checkUpdate())
+          .then((candidate) => {
+            if (cancelled || candidate === undefined) return
+            setAppUpdate((previous) => (previous.phase === 'idle' ? { phase: 'available', candidate } : previous))
+          })
+          .catch(() => { /* a failed check stays silent; saving and discussing still work */ })
+        return () => { cancelled = true }
+      }, [checkUpdate])
+
+      const startUpdate = useCallback(async () => {
+        if (appUpdate.phase !== 'confirm' || typeof runUpdate !== 'function') return
+        const target = appUpdate.candidate
+        setAppUpdate({ phase: 'running', candidate: target })
+        let next
+        try {
+          const outcome = await runUpdate(target)
+          if (!outcome || !outcome.ok) {
+            next = { phase: 'error', candidate: target, message: (outcome && outcome.message) || 'unknown failure' }
+          } else {
+            const result = outcome.result || {}
+            const application = result.result && result.result.application
+            if (application === 'applied' || application === 'restart-required') {
+              next = { phase: 'done', candidate: target }
+            } else {
+              const error = result.result && result.result.error
+              const message = error && (error.diagnostic || error.message || error.code) ? String(error.diagnostic || error.message || error.code) : 'unknown failure'
+              next = { phase: 'error', candidate: target, message }
+            }
+          }
+        } catch (error) {
+          next = { phase: 'error', candidate: target, message: String((error && error.message) || error) }
+        }
+        setAppUpdate(next)
+      }, [appUpdate, runUpdate])
 
       const [draft, setDraft] = useState(null)
       useEffect(() => {
@@ -449,9 +502,34 @@ window.__ModuleLoader__.load({
 
       const values = draft === null ? current : draft
 
+      const updateControls = (() => {
+        if (appUpdate.phase === 'idle' || appUpdate.candidate === undefined) return null
+        const version = appUpdate.candidate.to
+        if (appUpdate.phase === 'available') {
+          return h('button', {
+            type: 'button',
+            style: S.button(true),
+            onClick: () => { setAppUpdate({ phase: 'confirm', candidate: appUpdate.candidate }) },
+          }, format(t('updateTo'), version))
+        }
+        if (appUpdate.phase === 'confirm') {
+          return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+            h('span', { style: S.hint }, format(t('updateConfirm'), version)),
+            h('button', { type: 'button', style: S.button(true), onClick: () => { void startUpdate() } }, t('updateNow')),
+            h('button', { type: 'button', style: S.button(false), onClick: () => { setAppUpdate({ phase: 'idle' }) } }, t('cancel')))
+        }
+        if (appUpdate.phase === 'running') return h('span', { style: S.hint }, format(t('updating'), version))
+        if (appUpdate.phase === 'done') return h('span', { style: S.status }, format(t('updateInstalled'), version))
+        return h('span', { style: S.statusError }, format(t('updateFailed'), appUpdate.message))
+      })()
+
       return h('div', { style: S.page },
         h('div', { style: S.content },
-          h('h1', { style: S.h1 }, t('title')),
+          h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' } },
+            h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 10 } },
+              h('h1', { style: S.h1 }, t('title')),
+              h('span', { style: { color: 'var(--dsw-alias-label-tertiary)', fontSize: 12 } }, 'v' + VERSION)),
+            updateControls),
           h('p', { style: S.subtitle }, t('subtitle')),
 
           h('section', { style: S.card },
@@ -583,12 +661,12 @@ window.__ModuleLoader__.load({
 
     function describeFailure(result) {
       const error = result && result.error
-      if (error && typeof error === 'object') return String(error.diagnostic || error.code || JSON.stringify(error))
+      if (error && typeof error === 'object') return String(error.diagnostic || error.message || error.code || JSON.stringify(error))
       return typeof error === 'string' ? error : 'unknown failure'
     }
 
     return {
-      inject: ['slots', 'locale', 'remote', 'remote.models', 'configForms', 'layout'],
+      inject: ['slots', 'locale', 'remote', 'remote.models', 'remote.pluginManager', 'configForms', 'layout'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, DICTS), 'discuss-panel: dictionaries')
         const form = ctx.configForms.get(PANEL_ID)
@@ -600,6 +678,36 @@ window.__ModuleLoader__.load({
             const load = catalogLoader(ctx.remote)
             if (load === undefined) throw new Error('this DSH build serves no model catalogue')
             return load()
+          },
+          // The Plugins page draws "update to X" from the same Remote calls: the
+          // host lists newer registry versions and installs the chosen one.
+          checkUpdate: async () => {
+            const manager = ctx.remote.pluginManager
+            if (manager === null || typeof manager !== 'object' || typeof manager.listVersions !== 'function') return undefined
+            const answer = await manager.listVersions(PACKAGE_NAME, {})
+            if (!answer || answer.ok !== true || !answer.value || answer.value.status !== 'listed') return undefined
+            const list = answer.value
+            const candidate = (list.versions || []).find((version) =>
+              version !== null && typeof version === 'object'
+              && version.bundle === true && version.incompatible === undefined
+              && version.deprecated === undefined && !version.prerelease)
+            if (candidate === undefined) return undefined
+            return { from: list.installed, to: candidate.version, registry: list.registry }
+          },
+          runUpdate: async (target) => {
+            const manager = ctx.remote.pluginManager
+            if (manager === null || typeof manager !== 'object' || typeof manager.updateBundle !== 'function') {
+              return { ok: false, message: 'the plugin manager is unavailable' }
+            }
+            const requestId = typeof crypto !== 'undefined' && crypto !== null && typeof crypto.randomUUID === 'function'
+              ? crypto.randomUUID()
+              : undefined
+            const options = requestId === undefined
+              ? { registry: target.registry }
+              : { registry: target.registry, requestId }
+            const answer = await manager.updateBundle(PACKAGE_NAME, target.to, options)
+            if (!answer || answer.ok !== true) return { ok: false, message: describeFailure(answer) }
+            return { ok: true, result: answer.value }
           },
         })
         ctx.slots.inject('main', () => ctx.slots.register({
