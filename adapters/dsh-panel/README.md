@@ -85,7 +85,7 @@ Host half stays inert and the page reports that the settings namespace is unavai
 - The mirror writes `rounds`, `mode`, and `models`; other discussion fields are preserved from the existing file rather than surfaced in the UI.
 - Providers that fail to load are reported and omitted; the rest of the catalogue still renders.
 - **No "update to X" button**: the Plugins page derives that button from the npm registry, and this bundle is installed as a local directory link. Publishing the package (under this name, which is currently unclaimed on npm) makes the button appear automatically once a newer version is out.
-- Verified against the packaged Windows Desktop build on DSH 0.2.2-rc.5 and 0.3.0-rc.2. The live model catalogue moved from `remote.session.modelCatalog()` to `remote.models.catalog()` in 0.3; the panel resolves whichever namespace the running host serves, so the same build works on both.
+- Requires DSH 0.3+. Verified against the packaged Windows Desktop build on DSH 0.3.0-rc.2. The page injects `remote.models` and reads `remote.models.catalog()`, the same namespace and call the Subagent settings page uses.
 
 ## Tests
 

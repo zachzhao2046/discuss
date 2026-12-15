@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     /** The package name the Plugins page compares against when drawing row actions. */
     const PACKAGE_NAME = 'dsh-discuss'
     /** Shown on this bundle's page; keep in step with package.json. */
-    const VERSION = '1.0.3'
+    const VERSION = '1.0.4'
 
     const DICTS = {
       zh: {
@@ -355,10 +355,10 @@ window.__ModuleLoader__.load({
           if (ticket !== generation.current) return
           next = result && result.ok
             ? { status: 'ready', groups: result.value.groups || [], failures: (result.value.failures || []).length }
-            : { status: 'error', groups: [], failures: 0 }
-        } catch (_error) {
+            : { status: 'error', groups: [], failures: 0, message: describeFailure(result) }
+        } catch (error) {
           if (ticket !== generation.current) return
-          next = { status: 'error', groups: [], failures: 0 }
+          next = { status: 'error', groups: [], failures: 0, message: String((error && error.message) || error) }
         }
         setCatalog(next)
       }, [loadCatalog])
@@ -506,6 +506,7 @@ window.__ModuleLoader__.load({
               ? h('p', { style: S.statusError }, t('loadFailed'), ' ',
                 h('button', { type: 'button', style: S.button(false), onClick: () => { void load() } }, t('retry')))
               : null,
+            catalog.status === 'error' && catalog.message ? h('p', { style: S.hint }, catalog.message) : null,
             catalog.status === 'ready' && catalog.failures > 0 ? h('p', { style: S.hint }, t('partial')) : null,
             snapshot.status === 'loading' ? h('p', { style: S.hint }, t('loadingSettings')) : null,
             snapshot.status === 'unavailable' ? h('p', { style: S.statusError }, t('unavailablePanel')) : null,
@@ -561,10 +562,10 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * The live model catalogue moved between DSH versions: 0.3 answers
-     * `remote.models.catalog()`, 0.2 answered `remote.session.modelCatalog()`.
-     * Resolve the one this running host serves instead of binding to one name,
-     * so the panel keeps working across upgrades.
+     * The live model catalogue moved between DSH versions: 0.2 answered
+     * `remote.session.modelCatalog()`, and 0.3 answers `remote.models.catalog()`
+     * (the namespace the Subagent settings page injects). Resolve the one this
+     * running build serves instead of binding to one name.
      */
     function catalogLoader(remote) {
       if (remote !== null && typeof remote === 'object') {
@@ -580,8 +581,14 @@ window.__ModuleLoader__.load({
       return undefined
     }
 
+    function describeFailure(result) {
+      const error = result && result.error
+      if (error && typeof error === 'object') return String(error.diagnostic || error.code || JSON.stringify(error))
+      return typeof error === 'string' ? error : 'unknown failure'
+    }
+
     return {
-      inject: ['slots', 'locale', 'remote', 'configForms', 'layout'],
+      inject: ['slots', 'locale', 'remote', 'remote.models', 'configForms', 'layout'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, DICTS), 'discuss-panel: dictionaries')
         const form = ctx.configForms.get(PANEL_ID)
