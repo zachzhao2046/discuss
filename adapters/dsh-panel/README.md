@@ -130,6 +130,8 @@ writes `last-research.json` / `last-research.md`; the main agent collects host
 
 ## Changes
 
+- **1.1.1** — Move the pre-discussion research card above the participant list, so the retrieval settings come first; the save note now mentions the research settings.
+
 - **1.1.0** — Pre-discussion web research: the panel detects available engines and stores the selection (`.researchEnabled`, `.researchEngines`, `.researchRegion`, `.researchPerEngine`, `.researchTotal`, `.researchTimeoutSeconds`, `.researchRoundExtra`); the Host half adds a read-only `GET /discuss-panel/research` detection route and mirrors `research` into `config.json`; the skill adds `scripts/research.py`, `discuss.py research`, prompt injection of the shared sourced pack, and `run --research-file`.
 - **1.0.7** — Version bump so 1.0.6 installs can exercise the in-panel update button; no code changes. Verified end to end on the packaged Desktop build: 1.0.6 offered the button, installed 1.0.7, and the panel came back reporting v1.0.7.
 - **1.0.6** — The panel header checks the npm registry through the plugin manager and offers an **Update to vX** button when a newer stable version exists; the running version is shown beside the title.

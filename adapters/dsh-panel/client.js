@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     /** The package name the Plugins page compares against when drawing row actions. */
     const PACKAGE_NAME = 'dsh-discuss'
     /** Shown on this bundle's page; keep in step with package.json. */
-    const VERSION = '1.1.0'
+    const VERSION = '1.1.1'
 
     const DICTS = {
       zh: {
@@ -51,7 +51,7 @@ window.__ModuleLoader__.load({
         loadingSettings: '正在读取宿主配置…',
         nextSteps: '保存后立即生效',
         step1: '1. 参战模型与子智能体授权同步写入，无需再执行 /discuss models。',
-        step2: '2. 轮数、产出模式与参战模型写入 ~/.discuss/config.json，下一场讨论直接按它跑。',
+        step2: '2. 轮数、产出模式与参战模型写入 ~/.discuss/config.json（开启检索时一并写入检索设置），下一场讨论直接按它跑。',
         step3: '3. 已存在的 providers、artifactDir 等字段会原样保留。',
         dirty: '有未保存的改动',
         upToDate: '与宿主配置一致',
@@ -123,7 +123,7 @@ window.__ModuleLoader__.load({
         loadingSettings: 'Reading the host configuration…',
         nextSteps: 'Effective immediately',
         step1: '1. Participants and the subagent authorization are written together; no /discuss models needed.',
-        step2: '2. Rounds, output mode, and participants go to ~/.discuss/config.json for the next discussion.',
+        step2: '2. Rounds, output mode, and participants go to ~/.discuss/config.json for the next discussion, together with the research settings when research is on.',
         step3: '3. Existing fields such as providers and artifactDir are preserved.',
         dirty: 'Unsaved changes',
         upToDate: 'In sync with the host',
@@ -703,50 +703,6 @@ window.__ModuleLoader__.load({
           ),
 
           h('section', { style: S.card },
-            h('h2', { style: S.cardTitle }, t('models')),
-            h('p', { style: S.cardHint }, t('modelsHint')),
-            h('input', {
-              type: 'search',
-              style: S.input,
-              placeholder: t('search'),
-              value: query,
-              onChange: (event) => { setQuery(event.target.value) },
-            }),
-            h('div', { style: { marginTop: 8, color: 'var(--dsw-alias-label-tertiary)', fontSize: 12 } },
-              `${format(t('selectedCount'), selection.size)} · ${format(t('providerCount'), groups.length)}`),
-            catalog.status === 'loading' ? h('p', { style: S.hint }, t('loading')) : null,
-            catalog.status === 'error'
-              ? h('p', { style: S.statusError }, t('loadFailed'), ' ',
-                h('button', { type: 'button', style: S.button(false), onClick: () => { void load() } }, t('retry')))
-              : null,
-            catalog.status === 'error' && catalog.message ? h('p', { style: S.hint }, catalog.message) : null,
-            catalog.status === 'ready' && catalog.failures > 0 ? h('p', { style: S.hint }, t('partial')) : null,
-            snapshot.status === 'loading' ? h('p', { style: S.hint }, t('loadingSettings')) : null,
-            snapshot.status === 'unavailable' ? h('p', { style: S.statusError }, t('unavailablePanel')) : null,
-            catalog.status === 'ready' && visibleGroups.length === 0 ? h('p', { style: S.hint }, t('empty')) : null,
-            visibleGroups.map((group) => h('div', { key: group.id, style: S.group },
-              h('div', { style: S.groupHead },
-                h('span', { style: S.groupName }, group.name || group.id),
-                h('span', { style: S.groupId }, group.id)),
-              group.models.map((model) => {
-                const key = routeKey({ provider: group.id, model: model.id })
-                const checked = selection.has(key)
-                return h('label', { key, style: S.model },
-                  h('input', {
-                    type: 'checkbox',
-                    checked,
-                    disabled: !writable,
-                    onChange: () => { toggle(group.id, model.id) },
-                  }),
-                  h('span', { style: S.modelName }, model.name || model.id),
-                  h('span', { style: S.modelId }, model.id === (model.name || model.id) ? '' : model.id),
-                  checked ? h('span', { style: S.badge }, t('authorizedBadge')) : null,
-                )
-              }),
-            )),
-          ),
-
-          h('section', { style: S.card },
             h('h2', { style: S.cardTitle }, t('research')),
             h('p', { style: S.cardHint }, t('researchHint')),
             h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' } },
@@ -829,6 +785,50 @@ window.__ModuleLoader__.load({
                 }),
                 h('span', { style: { fontSize: 13 } }, t('researchRoundExtra'))),
             ) : null,
+          ),
+
+          h('section', { style: S.card },
+            h('h2', { style: S.cardTitle }, t('models')),
+            h('p', { style: S.cardHint }, t('modelsHint')),
+            h('input', {
+              type: 'search',
+              style: S.input,
+              placeholder: t('search'),
+              value: query,
+              onChange: (event) => { setQuery(event.target.value) },
+            }),
+            h('div', { style: { marginTop: 8, color: 'var(--dsw-alias-label-tertiary)', fontSize: 12 } },
+              `${format(t('selectedCount'), selection.size)} · ${format(t('providerCount'), groups.length)}`),
+            catalog.status === 'loading' ? h('p', { style: S.hint }, t('loading')) : null,
+            catalog.status === 'error'
+              ? h('p', { style: S.statusError }, t('loadFailed'), ' ',
+                h('button', { type: 'button', style: S.button(false), onClick: () => { void load() } }, t('retry')))
+              : null,
+            catalog.status === 'error' && catalog.message ? h('p', { style: S.hint }, catalog.message) : null,
+            catalog.status === 'ready' && catalog.failures > 0 ? h('p', { style: S.hint }, t('partial')) : null,
+            snapshot.status === 'loading' ? h('p', { style: S.hint }, t('loadingSettings')) : null,
+            snapshot.status === 'unavailable' ? h('p', { style: S.statusError }, t('unavailablePanel')) : null,
+            catalog.status === 'ready' && visibleGroups.length === 0 ? h('p', { style: S.hint }, t('empty')) : null,
+            visibleGroups.map((group) => h('div', { key: group.id, style: S.group },
+              h('div', { style: S.groupHead },
+                h('span', { style: S.groupName }, group.name || group.id),
+                h('span', { style: S.groupId }, group.id)),
+              group.models.map((model) => {
+                const key = routeKey({ provider: group.id, model: model.id })
+                const checked = selection.has(key)
+                return h('label', { key, style: S.model },
+                  h('input', {
+                    type: 'checkbox',
+                    checked,
+                    disabled: !writable,
+                    onChange: () => { toggle(group.id, model.id) },
+                  }),
+                  h('span', { style: S.modelName }, model.name || model.id),
+                  h('span', { style: S.modelId }, model.id === (model.name || model.id) ? '' : model.id),
+                  checked ? h('span', { style: S.badge }, t('authorizedBadge')) : null,
+                )
+              }),
+            )),
           ),
 
           h('div', { style: S.notice },
