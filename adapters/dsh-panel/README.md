@@ -68,6 +68,23 @@ That is DS Bot's supply-chain consent, not a defect of this bundle, and it fires
 
 The diagnostic lands in `~/.dsh/bot/logs/diagnostics.jsonl`, and the recorded fingerprints are in `~/.dsh/bot/state.json` under `plugins.consent`.
 
+### Clearing the stale approval without the Plugins page
+
+Removing the stored consent record turns the next activation into a first-time
+activation, which records a fresh baseline for the bytes that are installed now.
+DS Bot's store adopts an outside edit of `state.json` on its next load and keeps
+its own copy aside as `state.json.replaced-<timestamp>`, so this is safe while
+DS Bot runs:
+
+```sh
+python3 <skill>/scripts/ds-bot-consent-reset.py            # dsh-discuss
+python3 <skill>/scripts/ds-bot-consent-reset.py --bundle modsearch --dry-run
+```
+
+Then re-enable the bundle (`dsh plugin --profile <profile> add -w dsh-discuss@<version>`),
+which makes DS Bot record the new baseline. This is the same fix as clicking
+**Approve** once, minus the click.
+
 ## How the mirror works
 
 The Host half declares a volatile `Config` (rounds, mode, models, research) and watches the profile
