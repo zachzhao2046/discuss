@@ -89,7 +89,7 @@ Host half stays inert and the page reports that the settings namespace is unavai
 
 ## Changes
 
-- **1.0.7** — Version bump so 1.0.6 installs can exercise the in-panel update button; no code changes.
+- **1.0.7** — Version bump so 1.0.6 installs can exercise the in-panel update button; no code changes. Verified end to end on the packaged Desktop build: 1.0.6 offered the button, installed 1.0.7, and the panel came back reporting v1.0.7.
 - **1.0.6** — The panel header checks the npm registry through the plugin manager and offers an **Update to vX** button when a newer stable version exists; the running version is shown beside the title.
 - **1.0.5** — Documentation: correct the reload instructions for the packaged Desktop build (no page-reload shortcut; restart the app or F12 → `location.reload()`), and describe how the update button follows the install source.
 - **1.0.4** — Inject `remote.models` so `remote.models.catalog()` is reachable on DSH 0.3; show the underlying catalogue error in the panel; require DSH 0.3+.
