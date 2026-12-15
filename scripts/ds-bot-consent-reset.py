@@ -49,7 +49,7 @@ def reset(home, bundle, dry_run=False):
         return 1
     key = "dsh:%s" % bundle
     record = consent.get(key)
-    if record is None:
+    if record is None and dry_run:
         print("no consent record for %s; nothing to clear" % key)
         return 0
     if dry_run:
@@ -59,7 +59,10 @@ def reset(home, bundle, dry_run=False):
     shutil.copy2(path, backup)
     consent.pop(key, None)
     path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print("cleared the consent record for %s" % key)
+    if record is None:
+        print("no consent record for %s; rewrote the file so DS Bot adopts it" % key)
+    else:
+        print("cleared the consent record for %s" % key)
     print("backup: %s" % backup)
     print("now re-enable the bundle so DS Bot records a fresh baseline:")
     print("  dsh plugin --profile <profile> add -w %s@<version>" % bundle)
