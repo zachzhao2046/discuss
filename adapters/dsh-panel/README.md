@@ -41,14 +41,14 @@ dsh plugin --profile web add -w dsh-discuss        # a dsh web deployment
 
 Installing the plugin also installs the skill: on activation the Host half links the skill this package sits in, as `<skills root>/discuss` (a junction on Windows, a directory symlink elsewhere), unless an entry already exists there. Set `installSkill: false` on the plugin row to opt out and place the skill yourself.
 
-After installing, refresh the window (**Ctrl+R**) and open a new session; the sidebar shows **Round table**, and `/discuss` is available as a skill.
+After installing, reload the client and open a new session; the sidebar shows **Round table**, and `/discuss` is available as a skill. The packaged Desktop build binds no page-reload shortcut — **Ctrl+R does nothing there**. Either restart the app (**应用 → 退出应用**, then reopen) or press **F12** and run `location.reload()` in the Console. Ctrl+R applies only to the browser/web surface.
 
 ### If something does not show up
 
 | Symptom | Fix |
 |---|---|
 | `dsh-discuss` is not found in China | The local registry mirror lags behind npm. Add `--registry https://registry.npmjs.org/` to the install command, or wait for the mirror to sync. |
-| The plugin row is active but the sidebar has no **Round table** | The browser half has not loaded yet: refresh the window, then open a new session. |
+| The plugin row is active but the sidebar has no **Round table** | The browser half has not loaded yet. Desktop: restart the app, or F12 → `location.reload()`. Web: Ctrl+R. Then open a new session. |
 | The skill is not installed | Your skills root may be non-standard. Put the checkout (or its `skill/` directory) under `~/.agents/skills/discuss` or `~/.dsh/skills/discuss` manually. |
 | The skill is installed where you do not want it | Set `installSkill: false` on the plugin row and manage the directory yourself. |
 
